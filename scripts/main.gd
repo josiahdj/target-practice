@@ -26,6 +26,7 @@ const OLD_SCORE_KEYS := {"Dusk Range": "level1", "Harbor Street": "level2", "Lon
 const ROUND_SECONDS := 60.0
 const SHOT_COOLDOWN := 0.12
 const CLICK_MEMORY := 0.2  # an early click still fires within this time
+const STICK_STEPS := 4  # stick movements per frame
 const GOLD_FROM := 12.0  # seconds into the round
 const RESULTS_DELAY := 1.2  # stops a last-second shot from skipping the results
 const NORMAL_FOV := 55.0
@@ -97,6 +98,9 @@ func _ready() -> void:
 func _setup_input() -> void:
 	_action("fire", [KEY_SPACE], [JOY_BUTTON_A, JOY_BUTTON_RIGHT_SHOULDER], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]])
 	_action("scope", [KEY_E, KEY_SHIFT], [JOY_BUTTON_LEFT_SHOULDER], [[JOY_AXIS_TRIGGER_LEFT, 1.0]])
+	var right_click := InputEventMouseButton.new()
+	right_click.button_index = MOUSE_BUTTON_RIGHT
+	InputMap.action_add_event("scope", right_click)
 	_action("previous", [KEY_LEFT, KEY_A], [JOY_BUTTON_DPAD_LEFT], [[JOY_AXIS_LEFT_X, -1.0]])
 	_action("next", [KEY_RIGHT, KEY_D], [JOY_BUTTON_DPAD_RIGHT], [[JOY_AXIS_LEFT_X, 1.0]])
 	_action("row", [KEY_UP, KEY_DOWN, KEY_W, KEY_S], [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN], [[JOY_AXIS_LEFT_Y, -1.0], [JOY_AXIS_LEFT_Y, 1.0]])
@@ -167,11 +171,8 @@ func _input(event: InputEvent) -> void:
 			var card := hud.card_at(event.position)
 			if card >= 0 and card != level_index:
 				show_level(card)
-	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			_clicked = true
-		elif event.button_index == MOUSE_BUTTON_RIGHT and _is_aiming():
-			toggle_scope()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_clicked = true
 
 
 func _notification(what: int) -> void:
@@ -260,7 +261,8 @@ func _read_buttons() -> void:
 				_pause()
 			elif fire and state == State.PLAYING:
 				_shot_wanted = CLICK_MEMORY
-			if Input.is_action_just_pressed("scope"):
+			# The scope is up only while its button is held.
+			if state != State.PAUSED and Input.is_action_pressed("scope") != scoped:
 				toggle_scope()
 
 
@@ -279,7 +281,7 @@ func start_round() -> void:
 	_update_camera(1.0)
 	state = State.COUNTDOWN
 	sfx.play("tick")
-	hud.show_notice("Scope: right-click, E or LT", 5.0)
+	hud.show_notice("Scope: hold LT, E or right-click", 5.0)
 	if not demo:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -546,11 +548,30 @@ func _read_stick(delta: float) -> void:
 		for candidate: Vector2 in [left, right]:
 			if candidate.length() > stick.length():
 				stick = candidate
+	_move_by_stick(stick, delta)
+
+
+## Moves in short steps, so a fast crosshair cannot jump over a small target
+## without slowing down on it.
+func _move_by_stick(stick: Vector2, delta: float) -> void:
 	_stick_held = _stick_held + delta if stick.length() > 0.9 else 0.0
-	var speed := Aim.stick_velocity(stick, _stick_held, over_target)
-	if speed != Vector2.ZERO:
-		_using_stick = true
-		_move_crosshair(speed * delta)
+	if stick.length() <= Aim.STICK_DEADZONE:
+		return
+	_using_stick = true
+	for i in STICK_STEPS:
+		var target := _target_under_crosshair()
+		var worth_it := target != null and target.kind != Target.Kind.NO_SHOOT
+		if worth_it:
+			_stick_held = 0.0  # build up speed again after leaving
+		var speed := Aim.stick_velocity(stick, _stick_held, worth_it, _speed_on_screen(target) if worth_it else 0.0)
+		_move_crosshair(speed * delta / STICK_STEPS)
+
+
+## How fast a target crosses the view, in pixels per second.
+func _speed_on_screen(target: Target) -> float:
+	var line := target.global_position - camera.global_position
+	var across := target.moving - target.moving.project(line)
+	return across.length() / line.length() * _screen().y / deg_to_rad(camera.fov)
 
 
 ## Normally the crosshair roams the screen. In the scope it stays centered and
@@ -560,6 +581,8 @@ func _move_crosshair(amount: Vector2) -> void:
 		var turn := deg_to_rad(camera.fov) / _screen().y
 		_look.x = clampf(_look.x - amount.y * turn, -0.6, 0.6)
 		_look.y = clampf(_look.y - amount.x * turn, -0.8, 0.8)
+		camera.rotation.x = _look.x
+		camera.rotation.y = _look.y
 	else:
 		crosshair = _on_screen(crosshair + amount)
 

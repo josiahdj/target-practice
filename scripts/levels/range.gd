@@ -38,7 +38,7 @@ func _init() -> void:
 
 	var b := Builder.new(7)
 	for row: Dictionary in ROWS:
-		_barrier(b, row)
+		Fantasy.stone_wall(b, Vector3(0, 0, row["z"]), 40.0, float(row["floor"]) - 0.4, row["top"], Color("4d7a2a"))
 		var x := -float(row["half_width"])
 		while x <= row["half_width"]:
 			spots.append({"at": Vector3(x, row["top"] + row["size"] * 0.95, row["z"] - 0.9), "size": row["size"], "mode": "rise"})
@@ -48,9 +48,8 @@ func _init() -> void:
 		add_child(Props.lamp(b, Vector3(side * 11.0, 2.3, -7.9), 3.6, 3.0))
 		Props.barrel(b, Builder.at(side * 5.6, -1.05, -0.9))
 		Props.barrel(b, Builder.at(side * 6.35, -1.05, -1.1))
-	Props.crate(b, Builder.turned(Vector3(0, 0.2, 0), Vector3(-3.6, -0.6, -0.9)), Vector3(1.0, 0.8, 0.8))
-	for i in 9:
-		Props.sandbag(b, Builder.turned(Vector3(0, random.randf_range(-0.2, 0.2), 0), Vector3(1.4 + (i % 5) * 0.75 + (0.37 if i > 4 else 0.0), -0.88 + (0.26 if i > 4 else 0.0), -1.0)))
+	Props.stump(b, Vector3(-3.6, -1.1, -0.9), 0.5, 0.9)
+	_wonders(b, ground)
 	for i in 26:
 		var x := random.randf_range(-30, 30)
 		var z := random.randf_range(-34, -16)
@@ -79,27 +78,30 @@ func _init() -> void:
 	for i in 210:
 		var z := random.randf_range(-120.0, -21.0)
 		var x := random.randf_range(-1.0, 1.0) * (18.0 - z * 0.75)
+		if absf(x - 4.0 * z / -112.0) < 4.0 - z * 0.2:
+			continue  # keep the castle in view
 		trees.append(Vector3(x, ground.call(x, z) - 0.1, z))
 	add_pines(trees)
 
 
-func _barrier(b: Builder, row: Dictionary) -> void:
-	var z: float = row["z"]
-	var top: float = row["top"]
-	var low: float = float(row["floor"]) - 0.5
-	var x := -20.0
-	b.box(Mats.timber(), Builder.at(0, (top + low) * 0.5, z - 0.08), Vector3(41, top - low, 0.06), Color(0.3, 0.3, 0.3))
-	while x < 20.0:
-		var width := random.randf_range(0.24, 0.36)
-		var lift := random.randf_range(0.0, 0.03)
-		var tint := Color(1, 1, 1).lerp(Color(0.62, 0.55, 0.5), random.randf())
-		var place := Builder.turned(Vector3(random.randf_range(-0.012, 0.012), 0, random.randf_range(-0.007, 0.007)), Vector3(x, (top + low + lift) * 0.5, z + random.randf_range(-0.012, 0.012)))
-		b.box(Mats.timber(), place, Vector3(width - 0.012, top - low + lift, 0.07), tint, 0.012)
-		x += width
-	for post in 11:
-		b.box(Mats.timber(), Builder.at(-20.0 + post * 4.0, (top + low) * 0.5 - 0.05, z + 0.1), Vector3(0.2, top - low - 0.02, 0.16), Color(0.75, 0.7, 0.66), 0.02)
-	b.box(Mats.timber(), Builder.at(0, top - 0.32, z + 0.1), Vector3(40, 0.17, 0.1), Color(0.85, 0.8, 0.75), 0.02)
-	b.box(Mats.planed(), Builder.at(0, top + 0.06, z + 0.05), Vector3(40, 0.07, 0.34), Color(0.8, 0.76, 0.72), 0.015)
+## A castle above the forest, old trees at both sides, and islands in the sky.
+func _wonders(b: Builder, ground: Callable) -> void:
+	add_model(Fantasy.castle(41), Vector3(4, ground.call(4, -112) - 2.0, -112), 1.15)
+	add_model(Fantasy.old_tree(42, Color("4f7a2c")), Vector3(-15.5, 4.0, -17.5), 1.05, 0.4)
+	add_model(Fantasy.old_tree(43, Color("5d7d2a")), Vector3(16.0, 4.0, -18.0), 1.15, 2.0)
+	add_island(44, Vector3(-42, 39, -95), 9.0, true, Color("6f8f35"))
+	add_island(45, Vector3(47, 45, -120), 11.0, false, Color("8a5a9a"))
+	add_island(46, Vector3(-15, 53, -150), 6.0, false, Color("6f8f35"))
+	var glow := Color("6fe0d0")
+	for one: Array in [[-7.9, -1.0, -1.2, 1.1, VIOLET], [-8.8, -1.0, -0.8, 0.7, VIOLET], [-7.2, -1.0, -0.7, 0.45, VIOLET], [8.0, -1.0, -1.2, 1.2, TEAL], [7.2, -1.0, -0.8, 0.6, TEAL],
+			[-5.4, 0.5, -6.3, 1.0, TEAL], [-4.6, 0.5, -6.1, 0.6, TEAL], [5.9, 0.5, -6.3, 1.1, VIOLET], [6.8, 0.5, -6.1, 0.65, VIOLET],
+			[-12.6, 2.4, -12.2, 1.4, VIOLET], [12.8, 2.4, -12.2, 1.4, TEAL]]:
+		Fantasy.mushroom(b, Vector3(one[0], one[1], one[2]), one[3], one[4], glow)
+	add_motes(Vector3(0, 4, -8), Vector3(26, 8, 14), 70, Color(1.6, 1.4, 0.7))
+
+
+const VIOLET := Fantasy.VIOLET
+const TEAL := Fantasy.TEAL
 
 
 func flyers(pace: float, _from: Vector3) -> Array[Dictionary]:

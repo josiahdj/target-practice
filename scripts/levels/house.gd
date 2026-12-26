@@ -1,5 +1,5 @@
 extends "res://scripts/levels/level.gd"
-## Shoot House: four painted training rooms with no roof. The shooter holds in
+## Shoot House: four walled castle courtyards. The shooter holds in
 ## each one, then moves up. Far more panels here must not be shot.
 
 const TITLE := "Shoot House"
@@ -32,17 +32,29 @@ func _init() -> void:
 	})
 	var b := Builder.new(78)
 	var end := FRONT - ROOMS * LENGTH
-	b.box(Mats.concrete(), Builder.at(0, -0.15, (FRONT + end) * 0.5), Vector3(HALF_WIDTH * 2.0 + 0.4, 0.3, FRONT - end + 6.0))
+	b.box(Mats.paving(), Builder.at(0, -0.15, (FRONT + end) * 0.5), Vector3(HALF_WIDTH * 2.0 + 0.4, 0.3, FRONT - end + 6.0))
 	for room in ROOMS:
-		_wall = Mats.trim(PAINT[room % PAINT.size()])
+		_wall = Mats.painted_stone(PAINT[room % PAINT.size()])
 		_room(b, room)
+		# Round towers stand outside the corners of each room.
+		for side: float in [-1.0, 1.0]:
+			Fantasy.tower(b, Vector3(side * (HALF_WIDTH + 1.7), -0.3, _start_of(room + 1) - 0.6), 1.3, 5.2 + (room % 2) * 1.2, [Fantasy.VIOLET, Fantasy.TEAL][(room + int(side > 0.0)) % 2], 1)
 	add_child(b.instance())
+	add_model(Fantasy.castle(87), Vector3(0, -1, -112), 1.1)
+	add_model(Fantasy.old_tree(88, Color("5f8f2e")), Vector3(-15, -0.2, -13), 0.95, 0.4)
+	add_model(Fantasy.old_tree(89, Color("6f9a34")), Vector3(15.5, -0.2, -27), 1.0, 1.7)
+	add_island(90, Vector3(-46, 46, -110), 10.0, true, Color("7da03a"))
+	add_island(91, Vector3(48, 54, -130), 9.0, false, Color("9a5f9c"))
 	add_child(Nature.terrain(func(_x: float, _z: float) -> float: return -0.2, Rect2(-90, -130, 180, 150), Vector2i(30, 30), func(_x: float, _z: float) -> float: return 0.4))
 	var trees: Array[Vector3] = []
 	for i in 90:
 		var z := random.randf_range(-110.0, -4.0)
 		var x := (random.randf_range(15.0, 50.0)) * (1.0 if i % 2 == 0 else -1.0)
-		trees.append(Vector3(x if z > -52.0 else x * random.randf(), -0.2, z))
+		if z < -52.0:
+			x *= random.randf()
+			if absf(x) < -z * 0.24:
+				continue  # keep the castle in view
+		trees.append(Vector3(x, -0.2, z))
 	add_pines(trees)
 
 
@@ -125,10 +137,10 @@ func _room(b: Builder, room: int) -> void:
 		var z := start - 6.9
 		match (room + int(place > 0.0)) % 3:
 			0:
-				Props.crate(b, Builder.turned(Vector3(0, random.randf_range(-0.1, 0.1), 0), Vector3(place, 0.5, z)), Vector3(1.7, 1.0, 0.8))
+				Fantasy.stone_wall(b, Vector3(place, 0, z), 1.9, -0.1, 0.9, Color("4d7a2a"))
 			1:
 				for i in 3:
-					Props.tires(b, Vector3(place - 0.85 + i * 0.85, 0, z), 4 + (i % 2))
+					Props.stump(b, Vector3(place - 0.8 + i * 0.8, 0, z), 0.42, 0.93)
 			2:
 				for i in 3:
 					Props.barrel(b, Builder.at(place - 0.72 + i * 0.72, 0, z))
@@ -138,18 +150,23 @@ func _room(b: Builder, room: int) -> void:
 		extras.append({"at": Vector3(place + 0.72, top + {"bottle": 0.27, "can": 0.2, "melon": 0.25}[what] * 0.75, z), "what": what, "scale": 0.75})
 
 
-## Painted sheets on studs.
+## A solid stretch of stone wall.
 func _sheet(b: Builder, x: float, y: float, z: float, wide: float, high: float) -> void:
-	b.box(_wall, Builder.at(x, y, z), Vector3(wide - 0.012, high, 0.05), Color.WHITE.darkened(random.randf() * 0.22), 0.006)
+	b.box(_wall, Builder.at(x, y, z), Vector3(wide, high, 0.3), Color.WHITE, 0.002, true)
 
 
+## Castle walls with battlements, round pillars and ivy.
 func _side_wall(b: Builder, x: float, start: float, back: float) -> void:
-	var z := start - 0.6
-	while z > back:
-		b.box(_wall, Builder.at(x, HIGH * 0.5, z), Vector3(0.05, HIGH, 1.21), Color.WHITE.darkened(random.randf() * 0.22), 0.006)
-		b.box(Mats.planed(), Builder.at(x - signf(x) * 0.07, HIGH * 0.5, z - 0.6), Vector3(0.09, HIGH, 0.05), Color.WHITE, 0.008)
-		z -= 1.22
-	b.box(Mats.planed(), Builder.at(x, HIGH + 0.03, (start + back) * 0.5), Vector3(0.16, 0.06, LENGTH), Color.WHITE, 0.01)
+	var side := signf(x)
+	b.box(_wall, Builder.at(x + side * 0.15, HIGH * 0.5, (start + back) * 0.5), Vector3(0.3, HIGH, LENGTH), Color.WHITE, 0.002, true)
+	for i in 8:
+		var z := start - (i + 0.5) * LENGTH / 8.0
+		b.box(Mats.stone(), Builder.at(x + side * 0.15, HIGH + 0.3, z), Vector3(0.45, 0.65, 0.8), Color(0.95, 1.1, 1.1), 0.12)
+	for i in 3:
+		var foot := Vector3(x, -0.1, start - 1.8 - i * 3.7)
+		b.tube(Mats.stone(), Transform3D.IDENTITY, [foot, foot + Vector3(0, 0.3, 0), foot + Vector3(0, HIGH * 0.6, 0), foot + Vector3(0, HIGH - 0.1, 0), foot + Vector3(0, HIGH + 0.1, 0)], [0.42, 0.28, 0.24, 0.26, 0.42], 14, Color(0.95, 1.1, 1.1))
+		var drop := random.randf_range(0.7, 1.3)
+		Fantasy.foliage(b, Vector3(x - side * 0.1, HIGH - drop * 0.6, foot.z - 1.7), Vector3(0.12, drop, random.randf_range(0.4, 0.8)), 55, Color("4d7a2a"), 0.2)
 
 
 func _partition(b: Builder, z: float, door: float, windows: Array[float]) -> void:
@@ -170,21 +187,22 @@ func _partition(b: Builder, z: float, door: float, windows: Array[float]) -> voi
 			var low: float = opening["low"]
 			var high: float = opening["high"]
 			_sheet(b, opening["x"], (high + HIGH) * 0.5, z, wide, HIGH - high)
-			b.box(Mats.planed(), Builder.at(opening["x"], high + 0.03, z + 0.05), Vector3(wide + 0.2, 0.1, 0.12), Color.WHITE, 0.01)
 			if low > 0.0:
 				_sheet(b, opening["x"], low * 0.5, z, wide, low)
-				b.box(Mats.planed(), Builder.at(opening["x"], low, z + 0.05), Vector3(wide + 0.2, 0.09, 0.16), Color.WHITE, 0.01)
-			for side: float in [-1.0, 1.0]:
-				b.box(Mats.planed(), Builder.at(opening["x"] + side * (opening["half"] + 0.04), (low + high) * 0.5, z + 0.05), Vector3(0.09, high - low, 0.12), Color.WHITE, 0.01)
+			Fantasy.rounded_hole(b, Vector3(opening["x"], low, z + 0.14), wide, high - low, _wall, low > 0.0)
 		at = opening["x"] + opening["half"]
-	b.box(Mats.planed(), Builder.at(0, HIGH + 0.03, z), Vector3(HALF_WIDTH * 2.0, 0.06, 0.16), Color.WHITE, 0.01)
+	var x := -HALF_WIDTH
+	while x < HALF_WIDTH - 0.1:
+		var long := minf(random.randf_range(0.8, 1.3), HALF_WIDTH - x)
+		b.box(Mats.stone(), Builder.at(x + long * 0.5, HIGH + 0.04, z), Vector3(long - 0.03, 0.18, 0.5), Color(0.95, 1.1, 1.1), 0.06)
+		x += long
 	if door != INF:
 		var sign := Label3D.new()
 		sign.text = "ROOM %d" % (int((FRONT - z) / LENGTH) + 1)
 		sign.font_size = 96
 		sign.pixel_size = 0.0028
-		sign.modulate = Color("2a2723")
-		sign.outline_size = 0
-		sign.shaded = true
-		sign.position = Vector3(door, 2.93, z + 0.035)
+		sign.modulate = Color("fff0cf")
+		sign.outline_size = 18
+		sign.outline_modulate = Color("1b2026")
+		sign.position = Vector3(door, 2.93, z + 0.27)
 		add_child(sign)

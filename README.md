@@ -15,7 +15,7 @@ A shooting gallery in the style of the old Wii game, "Link's Crossbow Training" 
 |---|---|---|
 | Aim | Mouse | Either stick |
 | Shoot | Left click or Space | Right trigger, RB or A |
-| Scope on or off | Right click, E or Shift | Left trigger or LB |
+| Scope (hold) | Right click, E or Shift | Left trigger or LB |
 | Choose a level | Click, or arrow keys | D-pad or left stick |
 | Pause | Esc | Start |
 | Leave a level | Q while paused | Y while paused |
@@ -27,7 +27,7 @@ A shooting gallery in the style of the old Wii game, "Link's Crossbow Training" 
 ## Changing how it feels
 
 - `scripts/scoring.gd`: points, combo length and maximum multiplier
-- `scripts/aim.gd`: stick speed and aim assist
+- `scripts/aim.gd`: stick speed and aim assist. `TARGET_SLOWDOWN` is how much the stick slows on a target; lower is slower
 - `_spawn()` in `scripts/main.gd`: how often targets appear and how long they stay
 - `scripts/levels/`: one file per level. `wait_scale` and `stay_scale` adjust its pace.
 

@@ -5,6 +5,7 @@ const Mats := preload("res://scripts/materials.gd")
 const Builder := preload("res://scripts/mesh_builder.gd")
 const Props := preload("res://scripts/props.gd")
 const Nature := preload("res://scripts/nature.gd")
+const Fantasy := preload("res://scripts/fantasy.gd")
 const SKY := preload("res://shaders/sky.gdshader")
 
 ## Each spot: "at" (target center when up), "size" (radius) and "mode"
@@ -33,6 +34,7 @@ var random := RandomNumberGenerator.new()
 var _environment := Environment.new()
 var _grass: Array[MultiMeshInstance3D] = []
 var _fog_density := 0.0
+var _drifting: Array[Node3D] = []
 
 
 func eye(_elapsed: float) -> Vector3:
@@ -61,6 +63,9 @@ func flyers(_pace: float, _from: Vector3) -> Array[Dictionary]:
 ## Called every frame before the camera and the targets move.
 func advance(delta: float) -> void:
 	clock += delta
+	for thing in _drifting:
+		var rest: float = thing.get_meta("rest")
+		thing.position.y = rest + sin(clock * 0.35 + rest) * 0.8
 	animate()
 	for list: Array[Dictionary] in [spots, extras]:
 		for item in list:
@@ -142,6 +147,64 @@ func add_grass(places: Array[Vector3], size := 1.0) -> void:
 func add_pines(places: Array[Vector3]) -> void:
 	for group in Nature.pines(places, random):
 		add_child(group)
+
+
+## Something big to look at, made once and set down anywhere.
+func add_model(mesh: Mesh, at: Vector3, size := 1.0, turn := 0.0) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.position = at
+	node.rotation.y = turn
+	node.scale = Vector3.ONE * size
+	add_child(node)
+	return node
+
+
+## An island in the sky that rises and sinks slowly.
+func add_island(random_seed: int, at: Vector3, radius: float, with_tower: bool, leaf: Color) -> void:
+	var node := add_model(Fantasy.island(random_seed, radius, with_tower, leaf), at)
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.set_meta("rest", at.y)
+	_drifting.append(node)
+
+
+## Fireflies or pollen, drifting inside a box.
+func add_motes(middle: Vector3, size: Vector3, count: int, color: Color) -> void:
+	var dot := QuadMesh.new()
+	dot.size = Vector2.ONE * 0.13
+	var fade := Gradient.new()
+	fade.set_color(0, Color.WHITE)
+	fade.set_color(1, Color(1, 1, 1, 0))
+	var round_dot := GradientTexture2D.new()
+	round_dot.gradient = fade
+	round_dot.fill = GradientTexture2D.FILL_RADIAL
+	round_dot.fill_from = Vector2(0.5, 0.5)
+	round_dot.fill_to = Vector2(0.5, 0.0)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_texture = round_dot
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = color
+	glow.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	glow.billboard_keep_scale = true
+	dot.material = glow
+	var motes := CPUParticles3D.new()
+	motes.mesh = dot
+	motes.amount = count
+	motes.lifetime = 7.0
+	motes.preprocess = 7.0
+	motes.position = middle
+	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	motes.emission_box_extents = size * 0.5
+	motes.spread = 180.0
+	motes.gravity = Vector3(0, 0.03, 0)
+	motes.initial_velocity_min = 0.1
+	motes.initial_velocity_max = 0.45
+	var pulse := Curve.new()
+	for point: Vector2 in [Vector2(0, 0), Vector2(0.25, 1), Vector2(0.5, 0.35), Vector2(0.75, 1), Vector2(1, 0)]:
+		pulse.add_point(point)
+	motes.scale_amount_curve = pulse
+	add_child(motes)
 
 
 ## Rough hills on the horizon, tinted by fog.

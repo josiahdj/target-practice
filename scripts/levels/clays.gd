@@ -33,9 +33,10 @@ func _init() -> void:
 	add_mountains(210.0, 55.0, 2.0, Color("7f93a0"))
 
 	var b := Builder.new(15)
-	_tower(b, LEFT, 4.4)
-	_tower(b, RIGHT, 1.8)
-	_trench(b)
+	_tower(b, LEFT, 4.4, Fantasy.TEAL)
+	_tower(b, RIGHT, 1.8, Fantasy.VIOLET)
+	_hollow(b)
+	_wonders(b)
 	_bales(b)
 	_fence(b)
 	add_child(b.instance())
@@ -95,27 +96,38 @@ func _clay(from: Vector3, velocity: Vector3) -> Dictionary:
 	return {"from": from, "velocity": velocity, "seconds": seconds, "size": 0.85, "gravity": PULL}
 
 
-## A timber throwing house with a dark opening facing the middle.
-func _tower(b: Builder, mouth: Vector3, floor_height: float) -> void:
+## A stone tower with a dark doorway high up, where the clays come out.
+func _tower(b: Builder, mouth: Vector3, floor_height: float, roof: Color) -> void:
 	var side := signf(mouth.x)
-	var x := mouth.x + side * 1.1
-	var siding := Mats.siding(Color("8a4636"))
-	var low := ground(x, mouth.z) - 0.4
-	b.box(siding, Builder.at(x, (floor_height + low) * 0.5, mouth.z), Vector3(2.8, floor_height - low, 2.8), Color.WHITE, 0.03, true)
-	b.box(siding, Builder.at(x + side * 0.7, floor_height + 0.85, mouth.z), Vector3(1.4, 1.7, 2.8), Color.WHITE, 0.03, true)
-	b.box(siding, Builder.at(x, floor_height + 0.85, mouth.z - 1.2), Vector3(2.8, 1.7, 0.4), Color.WHITE, 0.03, true)
-	b.box(Mats.glowing(Color("14171a"), 0.02), Builder.at(x - side * 0.1, floor_height + 0.85, mouth.z - 0.9), Vector3(2.4, 1.6, 0.3))
-	b.box(Mats.shingle(), Builder.turned(Vector3(0, 0, side * 0.16), Vector3(x, floor_height + 1.95, mouth.z)), Vector3(3.7, 0.14, 3.6), Color.WHITE, 0.02, true)
-	for px: float in [-1.35, 1.35]:
-		b.box(Mats.timber(), Builder.at(x + px, (floor_height + 1.7 + low) * 0.5, mouth.z + 1.4), Vector3(0.18, floor_height + 1.7 - low, 0.18), Color.WHITE, 0.02)
-	b.box(Mats.timber(), Builder.at(x, floor_height + 0.05, mouth.z + 1.45), Vector3(3.0, 0.2, 0.14), Color.WHITE, 0.02)
+	var radius := 1.6
+	var base := Vector3(mouth.x + side * 1.1, ground(mouth.x, mouth.z) - 0.4, mouth.z)
+	var tall := (floor_height + 1.7 - base.y) / 0.84
+	Fantasy.tower(b, base, radius, tall, roof, 0)
+	var turn := -side * 0.65
+	var out := Vector3(sin(turn), 0, cos(turn)) * radius
+	var place := Transform3D(Basis(Vector3.UP, turn), Vector3(base.x, floor_height, base.z) + out * 1.0)
+	Fantasy.arch(b, place, 1.2, 1.6, Fantasy.dark(), Mats.stone(), 0.13)
+	b.box(Mats.planed(), place * Builder.at(0, -0.08, 0.15), Vector3(1.6, 0.14, 0.8), Color.WHITE, 0.04)
 
 
-func _trench(b: Builder) -> void:
-	b.box(Mats.concrete(), Builder.at(0, 0.35, -11.0), Vector3(4.6, 1.3, 1.6), Color.WHITE, 0.05)
-	b.box(Mats.glowing(Color("14171a"), 0.02), Builder.at(0, 0.98, -11.0), Vector3(3.8, 0.08, 1.0))
-	for i in 7:
-		Props.sandbag(b, Builder.turned(Vector3(0, random.randf_range(-0.2, 0.2), 0), Vector3(-2.4 + i * 0.8, 0.2, -9.9)))
+## A ring of mossy stones around a dark hollow.
+func _hollow(b: Builder) -> void:
+	b.lathe(Fantasy.dark(), Transform3D(Basis.from_scale(Vector3(2.2, 1, 0.8)), Vector3(0, 0.35, -11)), PackedVector2Array([Vector2(1, 0), Vector2(0, 0.02)]), 24)
+	for i in 15:
+		var angle := TAU * i / 15.0
+		var tall := random.randf_range(0.9, 1.5) * (1.5 if sin(angle) < -0.3 else 0.9)
+		b.lump(Mats.stone(), Builder.turned(Vector3(0, random.randf() * TAU, random.randf_range(-0.15, 0.15)), Vector3(cos(angle) * 2.3, 0.3, -11.0 + sin(angle) * 0.95)), Vector3(0.8, tall, 0.6), 0.3, Color(0.85, 1.0, 0.8))
+
+
+func _wonders(b: Builder) -> void:
+	add_model(Fantasy.castle(61), Vector3(38, ground(38, -150) - 3.0, -150), 1.25, -0.2)
+	add_model(Fantasy.old_tree(62, Color("5f8f2e")), Vector3(-19, ground(-19, -23) - 0.2, -23), 1.0, 0.8)
+	add_model(Fantasy.old_tree(63, Color("6f9a34")), Vector3(20.5, ground(20.5, -25) - 0.2, -25), 1.1, 2.6)
+	add_island(64, Vector3(-34, 40, -100), 11.0, true, Color("7da03a"))
+	add_island(65, Vector3(-3, 52, -140), 9.0, false, Color("9a5f9c"))
+	add_island(66, Vector3(58, 53, -120), 7.0, false, Color("7da03a"))
+	for one: Array in [[-9.6, -10.6, 1.7, Fantasy.VIOLET], [-8.5, -10.0, 0.9, Fantasy.VIOLET], [9.4, -10.8, 1.5, Fantasy.PLUM], [10.6, -9.8, 0.8, Fantasy.PLUM], [-7.3, -4.4, 0.7, Fantasy.TEAL], [7.4, -4.2, 0.8, Fantasy.TEAL]]:
+		Fantasy.mushroom(b, Vector3(one[0], ground(one[0], one[1]), one[1]), one[2], one[3], Color("8fe8c8"))
 
 
 ## Straw bales in rows, with steel plates that rise behind them.
@@ -138,7 +150,8 @@ func _fence(b: Builder) -> void:
 	for i in 12:
 		var x := -16.5 + i * 3.0
 		var y := ground(x, -30.0)
-		b.box(Mats.timber(), Builder.turned(Vector3(0, 0, random.randf_range(-0.05, 0.05)), Vector3(x, y + 0.6, -30.0)), Vector3(0.18, 1.6, 0.18), Color.WHITE, 0.02)
+		var lean := random.randf_range(-0.25, 0.25)
+		b.tube(Mats.timber(), Transform3D.IDENTITY, [Vector3(x, y - 0.2, -30), Vector3(x + lean * 0.3, y + 0.7, -30), Vector3(x + lean, y + 1.6, -30)], [0.13, 0.11, 0.06], 7)
 		for rail: float in [0.55, 1.1]:
 			var next_y := ground(x + 3.0, -30.0)
-			b.box(Mats.timber(), Builder.turned(Vector3(0, 0, atan2(next_y - y, 3.0)), Vector3(x + 1.5, (y + next_y) * 0.5 + rail, -29.9)), Vector3(3.1, 0.14, 0.06), Color.WHITE, 0.01)
+			b.tube(Mats.timber(), Transform3D.IDENTITY, Fantasy.bend(Vector3(x - 0.2, y + rail, -29.9), Vector3(x + 1.5, (y + next_y) * 0.5 + rail - random.randf_range(0.1, 0.4), -29.9), Vector3(x + 3.2, next_y + rail, -29.9), 4), [0.07, 0.07, 0.06, 0.06, 0.04], 6)

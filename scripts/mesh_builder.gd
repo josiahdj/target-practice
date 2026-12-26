@@ -47,6 +47,11 @@ func box(material: Material, at: Transform3D, size: Vector3, tint := Color.WHITE
 				var out_u := _point(axis, 0, u, su, v, 0)
 				var out_v := _point(axis, 0, u, 0, v, sv)
 				emit(material, at, edge, [out_u, out_u, out_v, out_v], edge.map(uv), tint)
+	for x: float in [-1.0, 1.0]:
+		for y: float in [-1.0, 1.0]:
+			for z: float in [-1.0, 1.0]:
+				var corner: Array[Vector3] = [Vector3(x * half.x, y * inner.y, z * inner.z), Vector3(x * inner.x, y * half.y, z * inner.z), Vector3(x * inner.x, y * inner.y, z * half.z)]
+				emit(material, at, corner, [Vector3(x, 0, 0), Vector3(0, y, 0), Vector3(0, 0, z)], corner.map(uv), tint)
 
 
 func _point(a: int, a_value: float, b: int, b_value: float, c: int, c_value: float) -> Vector3:
@@ -88,6 +93,51 @@ func lathe(material: Material, at: Transform3D, profile: PackedVector2Array, sid
 
 func _spin(p: Vector2, angle: float) -> Vector3:
 	return Vector3(cos(angle) * p.x, p.y, sin(angle) * p.x)
+
+
+## A round shape that follows a bent path, with its own radius at each point.
+## Rows of stone or shingles run around it. "gnarl" makes it uneven, like a trunk.
+func tube(material: Material, at: Transform3D, path: Array[Vector3], radii: Array[float], sides := 12, tint := Color.WHITE, gnarl := 0.0) -> void:
+	var rings: Array[PackedVector3Array] = []
+	var outs: Array[PackedVector3Array] = []
+	var along: Array[float] = [0.0]
+	var side := Vector3.ZERO
+	var twist := random.randf() * TAU
+	var widest: float = radii.max()
+	for i in path.size():
+		var before := path[maxi(i - 1, 0)]
+		var after := path[mini(i + 1, path.size() - 1)]
+		var forward := (after - before).normalized()
+		if i == 0:
+			side = forward.cross(Vector3.FORWARD if absf(forward.z) < 0.9 else Vector3.RIGHT)
+		else:
+			along.append(along[i - 1] + path[i].distance_to(path[i - 1]))
+		side = (side - forward * side.dot(forward)).normalized()
+		var other := forward.cross(side)
+		# Lean the normals where the shape narrows or widens.
+		var slope := (radii[mini(i + 1, radii.size() - 1)] - radii[maxi(i - 1, 0)]) / maxf(before.distance_to(after), 0.001)
+		var ring := PackedVector3Array()
+		var out := PackedVector3Array()
+		for s in sides:
+			var angle := TAU * s / sides
+			var away := side * cos(angle) + other * sin(angle)
+			var uneven := 1.0 + gnarl * (sin(angle * 3.0 + twist + i * 0.5) * 0.6 + sin(angle * 5.0 - twist * 2.0 + i * 0.9) * 0.4)
+			ring.append(path[i] + away * radii[i] * uneven)
+			out.append((away - forward * slope).normalized())
+		rings.append(ring)
+		outs.append(out)
+	# Materials without rows have grain, which should run along the tube instead.
+	var rows: bool = material is ShaderMaterial and material.get_shader_parameter("course") != null
+	for i in path.size() - 1:
+		for s in sides:
+			var t := (s + 1) % sides
+			var u := TAU * widest * s / sides
+			var v := TAU * widest * (s + 1) / sides
+			var uvs := [Vector2(u, along[i]), Vector2(v, along[i]), Vector2(v, along[i + 1]), Vector2(u, along[i + 1])]
+			if not rows:
+				uvs = uvs.map(func(p: Vector2) -> Vector2: return Vector2(p.y + twist, p.x))
+			emit(material, at, [rings[i][s], rings[i][t], rings[i + 1][t], rings[i + 1][s]],
+				[outs[i][s], outs[i][t], outs[i + 1][t], outs[i + 1][s]], uvs, tint)
 
 
 ## A lumpy rounded shape, for rocks and sandbags.

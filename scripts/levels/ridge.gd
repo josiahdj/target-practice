@@ -39,9 +39,10 @@ func _init() -> void:
 		if not _is_clear(at) or spots.any(func(other: Dictionary) -> bool: return Vector2(other["at"].x / other["at"].z, other["at"].y / other["at"].z).distance_to(Vector2(at.x / at.z, at.y / at.z)) < 0.06):
 			continue
 		spots.append({"at": at, "size": 1.5, "mode": "flip"})
+		# A cradle of two curling horns.
 		for side: float in [-1.0, 1.0]:
-			b.box(Mats.timber(), Builder.at(at.x + side * 1.8, at.y - 1.5, z - 0.1), Vector3(0.2, 2.2, 0.2), Color.WHITE, 0.02)
-		b.box(Mats.timber(), Builder.at(at.x, at.y - 1.72, z - 0.1), Vector3(3.8, 0.2, 0.2), Color.WHITE, 0.02)
+			b.tube(Mats.timber(), Transform3D.IDENTITY, Fantasy.bend(Vector3(at.x + side * 0.2, at.y - 2.2, z - 0.1), Vector3(at.x + side * 2.3, at.y - 2.1, z - 0.1), Vector3(at.x + side * 1.9, at.y - 0.2, z - 0.1), 7), [0.24, 0.23, 0.21, 0.18, 0.15, 0.12, 0.09, 0.04], 8)
+			b.lump(Mats.stone(), Builder.at(at.x + side * 0.9, at.y - 2.2, z), Vector3(1.4, 0.9, 1.0), 0.3)
 	for i in 6:
 		var from := spots[i * 4]
 		var at: Vector3 = from["at"] + Vector3(random.randf_range(3.0, 5.0), 0, 2.0)
@@ -57,11 +58,14 @@ func _init() -> void:
 		b.lump(Mats.stone(), Builder.turned(Vector3(0, random.randf() * TAU, 0), Vector3(x, ground(x, z), z)), Vector3(size, size * 0.7, size), 0.4)
 
 	# The firing rest in front of the shooter.
-	b.box(Mats.timber(), Builder.at(0, 0.62, -2.2), Vector3(5.2, 0.16, 0.3), Color.WHITE, 0.03)
-	for x: float in [-2.4, 0.0, 2.4]:
-		b.box(Mats.timber(), Builder.at(x, 0.2, -2.2), Vector3(0.18, 1.0, 0.18), Color.WHITE, 0.03)
-	for x: float in [-1.5, -0.7, 0.9, 1.75]:
-		Props.sandbag(b, Builder.turned(Vector3(0, random.randf_range(-0.15, 0.15), 0), Vector3(x, 0.83, -2.2)))
+	for i in 15:
+		var row := i % 2
+		b.lump(Mats.stone(), Builder.turned(Vector3(0, b.random.randf_range(-0.3, 0.3), b.random.randf_range(-0.08, 0.08)), Vector3(-2.9 + i * 0.41, 0.6 - row * 0.12, -2.3 + row * 0.16)), Vector3(b.random.randf_range(0.65, 0.9), 0.46, 0.6), 0.14, Color(0.75, 0.95, 0.85).darkened(b.random.randf() * 0.25))
+	for x: float in [-2.1, -0.75, 0.35, 2.2]:
+		Fantasy.foliage(b, Vector3(x, 0.68, -2.1), Vector3(0.26, 0.12, 0.16), 34, Color("4d7a2a"), 0.07)
+	Fantasy.mushroom(b, Vector3(-1.62, 0.8, -2.3), 0.3, Fantasy.VIOLET, Color("8fe8c8"))
+	Fantasy.mushroom(b, Vector3(1.7, 0.8, -2.25), 0.22, Fantasy.TEAL, Color("8fe8c8"))
+	_wonders(b)
 	add_child(b.instance())
 
 	var trees: Array[Vector3] = []
@@ -70,6 +74,8 @@ func _init() -> void:
 		var x := random.randf_range(-1.0, 1.0) * minf(145.0, 22.0 - z * 0.9)
 		if _noise.get_noise_2d(x * 1.5 + 90.0, z * 1.5) < -0.08 or _blocks(Vector3(x, 0, z), 4.5):
 			continue
+		if z < -110.0 and absf(x - CASTLE.x * z / CASTLE.y) < 26.0:
+			continue  # keep the castle in view
 		trees.append(Vector3(x, ground(x, z) - 0.15, z))
 	add_pines(trees)
 	var tufts: Array[Vector3] = []
@@ -78,6 +84,30 @@ func _init() -> void:
 		var x := random.randf_range(-1.0, 1.0) * (4.0 - z)
 		tufts.append(Vector3(x, ground(x, z) - 0.02, z))
 	add_grass(tufts, 1.1)
+
+
+## A castle on the far ridge, islands above it, and giant mushrooms in the valley.
+func _wonders(b: Builder) -> void:
+	add_model(Fantasy.castle(71), Vector3(CASTLE.x, ground(CASTLE.x, CASTLE.y) - 3.0, CASTLE.y), 1.05, 0.12)
+	add_island(72, Vector3(52, 62, -165), 11.0, true, Color("7da03a"))
+	add_island(73, Vector3(12, 70, -190), 7.0, false, Color("9a5f9c"))
+	add_island(74, Vector3(-88, 66, -170), 9.0, false, Color("7da03a"))
+	add_model(Fantasy.old_tree(75, Color("5f8f2e")), Vector3(-24, ground(-24, -34) - 0.3, -34), 1.0, 0.5)
+	add_model(Fantasy.old_tree(76, Color("6f9a34")), Vector3(25, ground(25, -35) - 0.3, -35), 1.1, 2.2)
+	var grown := 0
+	for attempt in 300:
+		if grown >= 16:
+			break
+		var z := b.random.randf_range(-120.0, -40.0)
+		var x := b.random.randf_range(-0.6, 0.6) * -z
+		var size := b.random.randf_range(3.5, 7.0)
+		if _blocks(Vector3(x, 0, z), size * 1.2):
+			continue
+		grown += 1
+		Fantasy.mushroom(b, Vector3(x, ground(x, z) - 0.2, z), size, [Fantasy.VIOLET, Fantasy.TEAL, Fantasy.PLUM][grown % 3], Color("8fe8c8"))
+
+
+const CASTLE := Vector2(-34, -205)  # x and z
 
 
 ## A flat ledge, then a valley, then a long rising slope.

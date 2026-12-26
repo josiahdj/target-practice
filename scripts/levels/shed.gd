@@ -90,18 +90,22 @@ func _belt(b: Builder, belt: Dictionary) -> void:
 	var rubber := Mats.surface(Color("191a1b"), Color("333436"), {"scale": Vector2(2.0, 0.6), "bump": 0.006, "rough": 0.85})
 	b.box(rubber, Builder.at(0, y, z), Vector3(BELT_HALF * 2.0, 0.07, 0.8))
 	b.box(rubber, Builder.at(0, y - 0.42, z), Vector3(BELT_HALF * 2.0, 0.05, 0.8))
-	b.box(Mats.paint(Color("2b4468")), Builder.at(0, y - 0.2, z + 0.44), Vector3(BELT_HALF * 2.0, 0.3, 0.08), Color.WHITE, 0.02)
-	b.box(Mats.paint(Color("d0a02c")), Builder.at(0, y - 0.2, z + 0.485), Vector3(BELT_HALF * 2.0, 0.06, 0.02))
+	b.box(Mats.timber(), Builder.at(0, y - 0.2, z + 0.44), Vector3(BELT_HALF * 2.0, 0.34, 0.1), Color.WHITE, 0.03)
+	for edge: float in [-0.02, -0.38]:
+		b.tube(Mats.copper(), Transform3D.IDENTITY, [Vector3(-BELT_HALF, y + edge, z + 0.48), Vector3(BELT_HALF, y + edge, z + 0.48)], [0.05, 0.05], 8)
 	var x := -8.0
 	while x <= 8.0:
-		for deep: float in [-0.35, 0.35]:
-			b.box(Mats.steel(), Builder.at(x, (y - 0.4) * 0.5, z + deep), Vector3(0.14, y - 0.4, 0.14), Color.WHITE, 0.01)
-		b.box(Mats.steel(), Builder.at(x, y * 0.4, z), Vector3(0.08, 0.08, 0.7))
+		# Splayed legs, bent like a table's.
+		for deep: float in [-1.0, 1.0]:
+			b.tube(Mats.timber(), Transform3D.IDENTITY, Fantasy.bend(Vector3(x, y - 0.35, z + deep * 0.3), Vector3(x, y * 0.3, z + deep * 0.25), Vector3(x + deep * 0.3, 0, z + deep * 0.6), 5), [0.15, 0.12, 0.1, 0.1, 0.11, 0.16], 9)
 		x += 4.0
-	# Cabinets at both ends hide the plates as they turn round.
+	# Domed furnaces at both ends hide the plates as they turn round.
 	for side: float in [-1.0, 1.0]:
-		b.box(Mats.paint(Color("2b4468")), Builder.at(side * 10.3, y * 0.5 + 0.45, z), Vector3(2.3, y + 0.9, 1.5), Color.WHITE, 0.05)
-		b.box(Mats.paint(Color("d0a02c")), Builder.at(side * 10.3, y + 0.72, z + 0.76), Vector3(2.0, 0.14, 0.03))
+		var top := y + 1.0
+		b.lathe(Mats.copper(), Builder.at(side * 10.4, 0, z), PackedVector2Array([Vector2(1.4, 0), Vector2(1.4, 0.15), Vector2(1.2, 0.25), Vector2(1.25, top * 0.7), Vector2(1.15, top), Vector2(0.9, top + 0.45), Vector2(0.45, top + 0.75), Vector2(0.3, top + 1.0), Vector2(0.3, top + 1.5), Vector2(0.42, top + 1.6), Vector2(0, top + 1.6)]), 28)
+		for ring: float in [0.3, top * 0.5, top]:
+			b.lathe(Mats.steel(), Builder.at(side * 10.4, ring, z), PackedVector2Array([Vector2(1.2, -0.06), Vector2(1.31, -0.05), Vector2(1.31, 0.05), Vector2(1.15, 0.06)]), 28)
+		Fantasy.arch(b, Builder.at(side * 10.4, 0.45, z + 1.24), 0.9, 1.1, Mats.glowing(Color("ff9d4a"), 2.2), Mats.stone(), 0.12)
 	for i in 9:
 		_gear(Vector3(-8.0 + i * 2.0, y - 0.21, z + 0.5), 0.13, float(belt["speed"]) * belt["way"] / 0.2, 6)
 	for slot in SLOTS:
@@ -133,7 +137,7 @@ func _gear(at: Vector3, radius: float, spin: float, teeth: int) -> void:
 	var b := Builder.new(teeth)
 	var facing := Builder.turned(Vector3(PI * 0.5, 0, 0), Vector3.ZERO)
 	b.lathe(Mats.steel(), facing, PackedVector2Array([Vector2(radius * 0.25, 0.1), Vector2(radius * 0.25, 0.03), Vector2(radius * 0.8, 0.03), Vector2(radius * 0.85, 0.08), Vector2(radius, 0.08), Vector2(radius, -0.08)]), 28)
-	b.lathe(Mats.paint(Color("a5402c")), facing, PackedVector2Array([Vector2(radius * 0.22, 0.12), Vector2(0, 0.12)]), 14)
+	b.lathe(Mats.copper(), facing, PackedVector2Array([Vector2(radius * 0.22, 0.12), Vector2(0, 0.12)]), 14)
 	if radius > 0.3:
 		for i in teeth:
 			var angle := TAU * i / teeth
@@ -149,12 +153,12 @@ func _gear(at: Vector3, radius: float, spin: float, teeth: int) -> void:
 
 func _big_wheel(b: Builder) -> void:
 	for side: float in [-1.0, 1.0]:
-		b.box(Mats.timber(), Builder.turned(Vector3(0, 0, side * 0.2), Vector3(side * 0.75, WHEEL.y * 0.5, WHEEL.z - 0.5)), Vector3(0.36, WHEEL.y + 0.3, 0.36), Color.WHITE, 0.03)
+		b.tube(Mats.timber(), Transform3D.IDENTITY, Fantasy.bend(Vector3(side * 0.1, WHEEL.y + 0.2, WHEEL.z - 0.5), Vector3(side * 0.6, 3.0, WHEEL.z - 0.5), Vector3(side * 2.6, 0, WHEEL.z - 0.5), 6), [0.2, 0.2, 0.2, 0.22, 0.24, 0.28, 0.34], 10)
 	var w := Builder.new(35)
 	var facing := Builder.turned(Vector3(PI * 0.5, 0, 0), Vector3.ZERO)
 	var r := WHEEL_RADIUS
 	w.lathe(Mats.steel(), facing, PackedVector2Array([Vector2(r - 0.1, 0.09), Vector2(r + 0.1, 0.09), Vector2(r + 0.1, -0.09), Vector2(r - 0.1, -0.09), Vector2(r - 0.1, 0.09)]), 64)
-	w.lathe(Mats.paint(Color("a5402c")), facing, PackedVector2Array([Vector2(0.5, -0.15), Vector2(0.5, 0.12), Vector2(0.3, 0.2), Vector2(0, 0.2)]), 28)
+	w.lathe(Mats.copper(), facing, PackedVector2Array([Vector2(0.5, -0.15), Vector2(0.5, 0.12), Vector2(0.3, 0.2), Vector2(0, 0.2)]), 28)
 	for i in 8:
 		var angle := TAU * i / 8.0
 		w.box(Mats.timber(), Transform3D(Basis(Vector3.BACK, angle), Vector3(cos(angle), sin(angle), 0) * r * 0.55), Vector3(r * 0.95, 0.16, 0.1), Color.WHITE, 0.02)
@@ -175,7 +179,7 @@ func _pendulum(b: Builder, pivot: Vector3) -> void:
 	var rod := Builder.new(36)
 	rod.box(Mats.steel(), Builder.at(0, -ARM * 0.5, 0), Vector3(0.09, ARM, 0.09))
 	rod.lathe(Mats.steel(), Builder.turned(Vector3(PI * 0.5, 0, 0), Vector3.ZERO), PackedVector2Array([Vector2(0, -0.2), Vector2(0.2, -0.2), Vector2(0.2, 0.2), Vector2(0, 0.2)]), 16)
-	rod.lathe(Mats.paint(Color("d0a02c")), Builder.turned(Vector3(PI * 0.5, 0, 0), Vector3(0, -ARM, 0)), PackedVector2Array([Vector2(0.22, -0.08), Vector2(0.22, 0.1), Vector2(0, 0.12)]), 18)
+	rod.lathe(Mats.copper(), Builder.turned(Vector3(PI * 0.5, 0, 0), Vector3(0, -ARM, 0)), PackedVector2Array([Vector2(0.22, -0.08), Vector2(0.22, 0.1), Vector2(0, 0.12)]), 18)
 	var node := rod.instance()
 	node.position = pivot
 	add_child(node)
@@ -190,42 +194,30 @@ func _pendulum(b: Builder, pivot: Vector3) -> void:
 		b.box(Mats.steel(), Builder.at(pivot.x + side * 0.9, pivot.y + 1.8, pivot.z), Vector3(0.06, 3.2, 0.06))
 
 
-## Plank walls, trusses, and a roof with open skylights that let the sun in.
+## Stone walls, curved ribs, and a roof with open skylights that let the sun in.
 func _building(b: Builder) -> void:
-	b.box(Mats.concrete(), Builder.at(0, -0.15, -7.0), Vector3(HALF_WIDTH * 2.0, 0.3, 32.0))
-	var boards := Mats.siding(Color("3a7068"))
-	b.box(boards, Builder.at(0, PEAK * 0.5, BACK - 0.1), Vector3(HALF_WIDTH * 2.0, PEAK, 0.2), Color.WHITE, 0.02, true)
+	b.box(Mats.paving(), Builder.at(0, -0.15, -7.0), Vector3(HALF_WIDTH * 2.0, 0.3, 32.0))
+	var boards := Mats.siding(Color("55497a"))
+	var stones := Mats.painted_stone(Color("7f9aa0"))
+	b.box(stones, Builder.at(0, PEAK * 0.5, BACK - 0.1), Vector3(HALF_WIDTH * 2.0, PEAK, 0.2), Color.WHITE, 0.02, true)
 	for side: float in [-1.0, 1.0]:
-		b.box(boards, Builder.at(side * HALF_WIDTH, WALL * 0.5, -7.0), Vector3(0.2, WALL, 32.0), Color.WHITE, 0.02, true)
+		b.box(stones, Builder.at(side * HALF_WIDTH, WALL * 0.5, -7.0), Vector3(0.2, WALL, 32.0), Color.WHITE, 0.02, true)
 		for i in 4:
-			var z := -17.5 + i * 6.0
-			b.box(Mats.glowing(Color("e8e2cc"), 1.1), Builder.at(side * (HALF_WIDTH - 0.12), 5.4, z), Vector3(0.05, 2.0, 2.6))
-			for bar in 4:
-				b.box(Mats.timber(), Builder.at(side * (HALF_WIDTH - 0.16), 5.4, z - 1.3 + bar * 0.87), Vector3(0.1, 2.1, 0.09))
-			for bar in 3:
-				b.box(Mats.timber(), Builder.at(side * (HALF_WIDTH - 0.16), 4.4 + bar, z), Vector3(0.1, 0.09, 2.7))
+			_stained_glass(b, Transform3D(Basis(Vector3.UP, -side * PI * 0.5), Vector3(side * (HALF_WIDTH - 0.14), 3.6, -17.8 + i * 4.4)), 2.0, 4.0, i)
 	for x: float in [-9.0, 9.0]:
-		b.box(Mats.glowing(Color("e8e2cc"), 1.0), Builder.at(x, 6.6, BACK + 0.02), Vector3(2.4, 2.4, 0.05))
-		for bar in 4:
-			b.box(Mats.timber(), Builder.at(x - 1.2 + bar * 0.8, 6.6, BACK + 0.07), Vector3(0.09, 2.5, 0.08))
-			b.box(Mats.timber(), Builder.at(x, 5.4 + bar * 0.8, BACK + 0.07), Vector3(2.5, 0.09, 0.08))
+		_stained_glass(b, Builder.at(x, 5.0, BACK + 0.04), 2.4, 4.0, int(x > 0.0))
 	var slope := atan2(PEAK - WALL, HALF_WIDTH)
 	var run := Vector2(HALF_WIDTH, PEAK - WALL).length()
 	for i in 7:
 		var z := BACK + 1.0 + i * 4.4
 		for side: float in [-1.0, 1.0]:
 			var tilt_side := Basis(Vector3.BACK, -side * slope)
-			var middle := Vector3(side * HALF_WIDTH * 0.5, (WALL + PEAK) * 0.5, z)
-			b.box(Mats.timber(), Transform3D(tilt_side, middle), Vector3(run + 0.4, 0.3, 0.25), Color.WHITE, 0.03)
+			# Curved ribs, like the inside of a ship turned over.
+			var foot := side * (HALF_WIDTH - 0.3)
+			b.tube(Mats.timber(), Transform3D.IDENTITY, Fantasy.bend(Vector3(foot, 0, z), Vector3(foot, PEAK - 0.8, z), Vector3(0, PEAK - 0.1, z), 12), [0.36, 0.3, 0.26, 0.24, 0.23, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.24], 10)
 			# Panels leave a gap between trusses near the ridge.
 			b.box(boards, Transform3D(tilt_side, Vector3(side * HALF_WIDTH * 0.68, lerpf(PEAK, WALL, 0.68) + 0.25, z + 2.2)), Vector3(run * 0.66, 0.12, 4.4), Color(0.7, 0.7, 0.7), 0.02)
 			b.box(boards, Transform3D(tilt_side, Vector3(side * HALF_WIDTH * 0.18, lerpf(PEAK, WALL, 0.18) + 0.25, z + 0.9)), Vector3(run * 0.37, 0.12, 1.8), Color(0.7, 0.7, 0.7), 0.02)
-			b.box(Mats.timber(), Builder.at(side * (HALF_WIDTH - 0.25), WALL * 0.5, z), Vector3(0.35, WALL, 0.35), Color.WHITE, 0.03)
-		# The back trusses have higher, shorter ties, to keep the wheel in view.
-		var tie := WALL + 0.1 if i > 1 else 10.2
-		var tie_width := HALF_WIDTH * 2.0 * minf(1.0, (PEAK - tie) / (PEAK - WALL) + 0.03)
-		b.box(Mats.timber(), Builder.at(0, tie, z), Vector3(tie_width, 0.28, 0.22), Color.WHITE, 0.03)
-		b.box(Mats.timber(), Builder.at(0, (tie + PEAK) * 0.5, z), Vector3(0.25, PEAK - tie, 0.22), Color.WHITE, 0.03)
 	for place: Vector3 in [Vector3(-4.5, 6.6, -9.5), Vector3(4.5, 6.6, -9.5), Vector3(0, 6.4, -1.0)]:
 		b.box(Mats.steel(), Builder.at(place.x, place.y + 1.2, place.z), Vector3(0.03, 2.0, 0.03))
 		b.lathe(Mats.paint(Color("3f5f58")), Builder.at(place.x, place.y, place.z), PackedVector2Array([Vector2(0.5, 0), Vector2(0.42, 0.12), Vector2(0.12, 0.28), Vector2(0, 0.3)]), 24)
@@ -238,12 +230,29 @@ func _building(b: Builder) -> void:
 		add_child(light)
 
 
+## A tall pointed window of colored glass with stone bars.
+func _stained_glass(b: Builder, at: Transform3D, wide: float, high: float, pick: int) -> void:
+	var glass: Color = [Color("8f6fd0"), Color("4fb8a0"), Color("e0b070")][pick % 3]
+	Fantasy.arch(b, at, wide, high, Mats.glowing(glass, 1.1), Mats.stone(), 0.16)
+	var middle := at * Builder.at(0, high * 0.6, 0.03)
+	b.lathe(Mats.glowing(glass.lightened(0.5), 1.5), middle * Builder.turned(Vector3(PI * 0.5, 0, 0), Vector3.ZERO), PackedVector2Array([Vector2(wide * 0.26, 0), Vector2(0, 0.02)]), 20)
+	b.tube(Mats.stone(), at, [Vector3(0, 0, 0.04), Vector3(0, high * 0.6 - wide * 0.27, 0.04)], [0.06, 0.06], 6)
+	for y: float in [0.16, 0.32]:
+		b.tube(Mats.stone(), at, [Vector3(-wide * 0.5, high * y, 0.04), Vector3(wide * 0.5, high * y, 0.04)], [0.05, 0.05], 6)
+	var ring: Array[Vector3] = []
+	var radii: Array[float] = []
+	for i in 17:
+		ring.append(Vector3(cos(TAU * i / 16.0) * wide * 0.27, high * 0.6 + sin(TAU * i / 16.0) * wide * 0.27, 0.05))
+		radii.append(0.06)
+	b.tube(Mats.stone(), at, ring, radii, 6)
+
+
 func _clutter(b: Builder) -> void:
 	for x: float in [-6.8, -5.7, 6.2]:
 		Props.barrel(b, Builder.at(x, 0, -4.6 + absf(x) * 0.1))
-	Props.crate(b, Builder.turned(Vector3(0, 0.25, 0), Vector3(4.6, 0.5, -4.4)), Vector3(1.2, 1.0, 1.0))
-	Props.crate(b, Builder.turned(Vector3(0, -0.2, 0), Vector3(-3.4, 0.4, -4.6)), Vector3(1.0, 0.8, 0.8))
-	Props.tires(b, Vector3(7.4, 0, -4.4), 4)
+	Props.stump(b, Vector3(4.6, 0, -4.4), 0.55, 1.0)
+	Fantasy.cauldron(b, Vector3(-3.4, 0, -4.6), 0.5)
+	Fantasy.cauldron(b, Vector3(7.5, 0, -4.4), 0.6)
 	extras.append({"at": Vector3(-6.8, 0.91 + 0.27, -3.92), "what": "bottle"})
 	extras.append({"at": Vector3(6.2, 0.91 + 0.25, -3.98), "what": "melon"})
 	extras.append({"at": Vector3(4.6, 1.22, -4.4), "what": "can"})

@@ -73,6 +73,39 @@ static func brick() -> ShaderMaterial:
 	return surface(Color("5c2f25"), Color("8d5140"), {"scale": Vector2(1.0, 1.0), "bump": 0.01, "rough": 0.92, "course": 0.09, "course_width": 0.22})
 
 
+## Rows of cut stone, for towers and castle walls.
+static func masonry() -> ShaderMaterial:
+	return surface(Color("4d5560"), Color("98a0a4"), {"scale": Vector2(0.6, 0.6), "bump": 0.02, "rough": 0.92, "course": 0.42, "course_width": 0.8})
+
+
+## Cut stone with a wash of paint.
+static func painted_stone(color: Color) -> ShaderMaterial:
+	return surface(color.darkened(0.4), color, {"scale": Vector2(0.6, 0.6), "bump": 0.02, "rough": 0.92, "course": 0.42, "course_width": 0.8})
+
+
+## Old copper that has turned green.
+static func copper() -> ShaderMaterial:
+	return surface(Color("2e6a68"), Color("4c8d86"), {"scale": Vector2(0.35, 0.35), "bump": 0.003, "rough": 0.38, "metal": 0.55})
+
+
+## Large paving slabs, cool gray so that floors do not look like sand.
+static func paving() -> ShaderMaterial:
+	return surface(Color("3f4a5c"), Color("73819a"), {"scale": Vector2(0.5, 0.5), "bump": 0.012, "rough": 0.85, "course": 1.0, "course_width": 1.5})
+
+
+## Rounded roof tiles in any color.
+static func tiles(color: Color) -> ShaderMaterial:
+	return surface(color.darkened(0.45), color, {"scale": Vector2(1.0, 1.0), "bump": 0.008, "rough": 0.7, "course": 0.26, "course_width": 0.24})
+
+
+static func moss() -> ShaderMaterial:
+	return surface(Color("24461c"), Color("6c9433"), {"scale": Vector2(0.6, 0.6), "bump": 0.03, "rough": 0.95})
+
+
+static func plaster(color: Color) -> ShaderMaterial:
+	return surface(color.darkened(0.18), color, {"scale": Vector2(0.5, 0.5), "bump": 0.006, "rough": 0.92})
+
+
 static func siding(color: Color) -> ShaderMaterial:
 	return surface(color.darkened(0.25), color, {"scale": Vector2(0.3, 2.0), "bump": 0.004, "rough": 0.8, "course": 0.19, "wear": 0.35, "wear_color": Color("6e6458")})
 
@@ -126,6 +159,17 @@ static func needles() -> ShaderMaterial:
 	return _made["needles"]
 
 
+## Broad leaves, for big old trees and ivy. Color them with a tint.
+static func leaves() -> ShaderMaterial:
+	if not _made.has("leaves"):
+		var material := ShaderMaterial.new()
+		material.shader = FOLIAGE
+		material.set_shader_parameter("card", _leaf_picture())
+		material.set_shader_parameter("sway", 0.02)
+		_made["leaves"] = material
+	return _made["leaves"]
+
+
 static func grass() -> ShaderMaterial:
 	if not _made.has("grass"):
 		var material := ShaderMaterial.new()
@@ -150,6 +194,30 @@ static func _branch_picture() -> Texture2D:
 		for side: float in [-1.0, 1.0]:
 			var end := Vector2(x + reach * 0.75, 80 + side * reach * 0.82)
 			_needle_row(image, random, Vector2(x, 80), end, 15.0)
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
+
+
+## Paints a loose bunch of pointed leaves, pale so that a tint can color them.
+static func _leaf_picture() -> Texture2D:
+	var random := RandomNumberGenerator.new()
+	random.seed = 12
+	var image := Image.create(192, 192, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0.6, 0.6, 0.6, 0.0))
+	for i in 70:
+		var out := Vector2.from_angle(random.randf() * TAU)
+		var root := Vector2(96, 96) + out * sqrt(random.randf()) * 66.0
+		var along := out.rotated(random.randf_range(-0.9, 0.9))
+		var length := random.randf_range(20.0, 30.0)
+		var shade := random.randf_range(0.55, 1.0)
+		for step in int(length):
+			var t := step / length
+			var wide := sin(PI * pow(t, 0.75)) * length * 0.24
+			for across in range(-ceili(wide), ceili(wide) + 1):
+				var pixel := Vector2i(root + along * step + along.orthogonal() * across)
+				if absf(across) <= wide and Rect2i(0, 0, 192, 192).has_point(pixel):
+					var vein := 0.8 if across == 0 else 1.0
+					image.set_pixelv(pixel, Color(shade, shade, shade) * vein + Color(0, 0, 0, 1))
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
 

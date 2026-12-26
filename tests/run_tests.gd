@@ -56,6 +56,8 @@ func _test_rules() -> void:
 	var free_speed := Aim.stick_velocity(Vector2.RIGHT, 0, false).x
 	check("stick slows over a target", Aim.stick_velocity(Vector2.RIGHT, 0, true).x < free_speed)
 	check("stick speeds up when held", Aim.stick_velocity(Vector2.RIGHT, 1, false).x > free_speed)
+	check("holding the stick does not cancel the slowdown", Aim.stick_velocity(Vector2.RIGHT, 1, true).x < free_speed * 0.35)
+	check("a slowed stick can still follow a moving target", Aim.stick_velocity(Vector2.RIGHT, 1, true, 500.0).x > 500.0)
 
 
 func _test_target() -> void:
@@ -133,11 +135,15 @@ func _test_game() -> void:
 		var right_click := InputEventMouseButton.new()
 		right_click.button_index = MOUSE_BUTTON_RIGHT
 		right_click.pressed = true
-		game._input(right_click)
+		check("%s: right-click is a scope button" % title, InputMap.event_is_action(right_click, "scope"))
+		Input.action_press("scope")
+		game._read_buttons()
+		game._read_buttons()
 		game._update_camera(1.0)
-		check("%s: right-click opens the scope" % title, game.scoped and game.camera.fov < 30.0)
-		game._input(right_click)
-		check("%s: right-click closes the scope" % title, not game.scoped and game.camera.fov == game.NORMAL_FOV)
+		check("%s: holding the button keeps the scope up" % title, game.scoped and game.camera.fov < 30.0)
+		Input.action_release("scope")
+		game._read_buttons()
+		check("%s: letting go lowers the scope" % title, not game.scoped and game.camera.fov == game.NORMAL_FOV)
 
 		var strays := 0
 		for path: Dictionary in game.level.flyers(0.8, game.camera.position) + game.level.flyers(0.1, game.camera.position):
@@ -171,6 +177,27 @@ func _test_game() -> void:
 	game.targets.add_child(bottle)
 	_aim_and_shoot(game, bottle)
 	check("bottle scores its bonus", game.rules.score == Scoring.BONUS_POINTS["bottle"])
+
+	for what: String in ["", "bottle", "can", "melon", "lantern"]:
+		var slow := Target.new()
+		if what == "":
+			slow.setup(Target.Kind.STANDARD, {"at": Vector3(0, 2, -3), "size": 1.0, "mode": "rise"}, 1.0, 9.0)
+		else:
+			slow.setup_bonus({"at": Vector3(0, 2, -3), "what": what})
+		game.targets.add_child(slow)
+		slow._process(1.0)
+		slow._process(0.1)
+		game.crosshair = game.camera.unproject_position(slow.global_position)
+		var on: Vector2 = game.crosshair
+		game._stick_held = 1.0
+		game._move_by_stick(Vector2.RIGHT, 0.016)
+		var slowed: float = game.crosshair.distance_to(on)
+		slow.free()
+		game.crosshair = on
+		game._stick_held = 1.0
+		game._move_by_stick(Vector2.RIGHT, 0.016)
+		check("stick slows a lot on a %s" % (what if what != "" else "target"), slowed > 0.0 and slowed < game.crosshair.distance_to(on) * 0.25)
+	game._using_stick = false
 
 	var shots: int = game.rules.shots
 	var click := InputEventMouseButton.new()

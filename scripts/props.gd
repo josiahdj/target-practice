@@ -28,6 +28,18 @@ static func sandbag(b: Builder, at: Transform3D) -> void:
 	b.lump(Mats.canvas(), at, Vector3(0.85, 0.3, 0.45), 0.08, Color.WHITE.darkened(b.random.randf() * 0.2))
 
 
+## A tree stump with roots, to stand things on.
+static func stump(b: Builder, at: Vector3, radius: float, tall: float) -> void:
+	var up: Array[Vector3] = [at, at + Vector3(0, tall * 0.3, 0), at + Vector3(0, tall * 0.99, 0)]
+	b.tube(Mats.bark(), Transform3D.IDENTITY, up, [radius * 1.25, radius * 0.95, radius * 0.9], 16, Color(1.5, 1.4, 1.3), 0.06)
+	var cut := Mats.surface(Color("8a6a42"), Color("c9a873"), {"scale": Vector2(3.0, 0.4), "bump": 0.004, "rough": 0.85})
+	b.lathe(cut, Builder.at(at.x, at.y + tall * 0.98, at.z), PackedVector2Array([Vector2(radius * 0.92, 0), Vector2(0, tall * 0.02)]), 16)
+	for i in 5:
+		var angle := TAU * i / 5.0 + 0.4
+		var out := Vector3(cos(angle), 0, sin(angle)) * radius
+		b.tube(Mats.bark(), Transform3D.IDENTITY, [at + out * 0.7 + Vector3(0, tall * 0.4, 0), at + out * 1.2 + Vector3(0, tall * 0.12, 0), at + out * 1.8 - Vector3(0, tall * 0.05, 0)], [radius * 0.28, radius * 0.22, radius * 0.08], 7, Color(1.4, 1.3, 1.2))
+
+
 ## A stack of worn tires.
 static func tires(b: Builder, at: Vector3, count: int) -> void:
 	var rubber := Mats.surface(Color("17181a"), Color("34363a"), {"scale": Vector2(1.5, 1.5), "bump": 0.012, "rough": 0.9})

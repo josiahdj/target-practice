@@ -21,6 +21,7 @@ var age := 0.0
 var alive := true
 var velocity := Vector3.ZERO
 var start := Vector3.ZERO
+var moving := Vector3.ZERO  # how it moved in the last frame, in meters per second
 var mode := "rise"
 var what := ""
 var gravity := 0.0
@@ -113,7 +114,9 @@ func _process(delta: float) -> void:
 		alive = false
 		queue_free()
 		return
+	var before := position
 	_pose()
+	moving = (position - before) / maxf(delta, 0.001)
 
 
 func _pose() -> void:
