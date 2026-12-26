@@ -1,0 +1,251 @@
+extends Control
+## Draws the crosshair, score, combo meter, popups and menu screens.
+
+const CREAM := Color("fff0cf")
+const INK := Color("14181f")
+const CORAL := Color("ff7355")
+const LIME := Color("b6ff2e")
+const SKY := Color("8fc1ff")
+const GOLD := Color("ffc531")
+const CARDS_PER_ROW := 4
+
+var game: Node  # main.gd
+var _popups: Array[Dictionary] = []
+var _kick := 0.0
+var _notice := ""
+var _notice_left := 0.0
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _process(delta: float) -> void:
+	_kick = move_toward(_kick, 0.0, delta * 6.0)
+	_notice_left = maxf(0.0, _notice_left - delta)
+	for popup in _popups:
+		popup["age"] += delta
+	_popups = _popups.filter(func(popup: Dictionary) -> bool: return popup["age"] < 0.8)
+	queue_redraw()
+
+
+func kick() -> void:
+	_kick = 1.0
+
+
+func popup(text: String, at: Vector2, color: Color) -> void:
+	_popups.append({"text": text, "at": at, "color": color, "age": 0.0})
+
+
+func clear_popups() -> void:
+	_popups.clear()
+	_notice_left = 0.0
+
+
+func show_notice(text: String, seconds: float) -> void:
+	_notice = text
+	_notice_left = seconds
+
+
+func _draw() -> void:
+	match game.state:
+		game.State.TITLE:
+			_title_screen()
+		game.State.COUNTDOWN:
+			_playing_hud()
+			_centered(str(ceili(game.countdown)), size.y * 0.5, 130, CREAM)
+			_centered(game.level.tip, size.y * 0.5 + 62, 30, CREAM)
+		game.State.PLAYING:
+			_playing_hud()
+		game.State.PAUSED:
+			_panel("PAUSED", [
+				"Esc or Start to resume",
+				"Q or Y to leave this level",
+				"[ and ] change trackpad and mouse speed  (%d%%)" % roundi(game.aim_speed * 100),
+				"G or X switches graphics between high and fast",
+			], "")
+		game.State.RESULTS:
+			var rules: RefCounted = game.rules
+			_panel("NEW BEST!" if game.new_best else "TIME!", [
+				"Score  %d" % rules.score,
+				"Accuracy  %d%%" % rules.accuracy(),
+				"Longest streak  %d" % rules.best_streak,
+				"Best score  %d" % game.best_scores[game.level_index],
+			], "A or click: again     Right arrow or D-pad: next level     Esc or Start: levels" if game.results_ready() else "")
+	if _notice_left > 0.0:
+		_centered(_notice, 160, 36, CREAM)
+
+
+func _playing_hud() -> void:
+	var rules: RefCounted = game.rules
+	if game.scoped:
+		_scope()
+	elif game.level.mark_targets:
+		_markers()
+	_plate(Rect2(24, 22, 236, 82))
+	_text("SCORE", Vector2(42, 48), 17, CREAM)
+	_text(str(rules.score), Vector2(42, 90), 38, CREAM)
+
+	var seconds := ceili(game.time_left)
+	_plate(Rect2(size.x * 0.5 - 62, 22, 124, 82))
+	_centered(str(seconds), 82, 54, CORAL if seconds <= 10 else CREAM)
+
+	var left := size.x - 260.0
+	_plate(Rect2(left, 22, 236, 82))
+	_text("x%d" % rules.multiplier(), Vector2(left + 18, 80), 48, GOLD)
+	var filled: int = rules.streak % rules.HITS_PER_MULTIPLIER
+	if rules.multiplier() == rules.MAX_MULTIPLIER:
+		filled = rules.HITS_PER_MULTIPLIER
+	for i in rules.HITS_PER_MULTIPLIER:
+		draw_circle(Vector2(left + 108 + i * 25, 63), 8, GOLD if i < filled else Color(CREAM, 0.22))
+
+	for item in _popups:
+		var age: float = item["age"]
+		var color: Color = item["color"]
+		_text(item["text"], item["at"] + Vector2(22, -22 - age * 55), 30, Color(color, 1.0 - age / 0.8))
+	if not game.scoped:
+		_crosshair(game.crosshair)
+
+
+## Black surround, thin reticle and range ticks.
+func _scope() -> void:
+	var at: Vector2 = game.crosshair
+	var hole := size.y * 0.46
+	var reach := size.length()
+	draw_arc(at, hole + reach * 0.5, 0, TAU, 96, Color.BLACK, reach, true)
+	for i in 6:
+		draw_arc(at, hole - i * 5.0, 0, TAU, 96, Color(0, 0, 0, 0.4 - i * 0.065), 6.0, true)
+	var line := Color(0.03, 0.03, 0.03, 0.9)
+	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		draw_line(at + direction * 14.0, at + direction * hole, line, 2.0, true)
+		draw_line(at + direction * hole * 0.55, at + direction * hole, line, 7.0, true)
+		for i in range(1, 5):
+			var tick := at + direction * (14.0 + i * 38.0)
+			var across := direction.orthogonal() * 6.0
+			draw_line(tick - across, tick + across, line, 2.0, true)
+	var color := LIME
+	if game.over_target:
+		color = Color.WHITE
+	elif game.over_no_shoot:
+		color = SKY
+		_text("DON'T SHOOT", at + Vector2(-72, 76), 24, SKY)
+	draw_circle(at, 5.0 + _kick * 3.0, INK)
+	draw_circle(at, 3.2 + _kick * 3.0, color)
+
+
+## Small pointers above distant targets that have just appeared.
+func _markers() -> void:
+	for target in game.targets.get_children():
+		if not target.can_be_hit() or target.what != "" or target.age > 2.5:
+			continue
+		var above: Vector3 = target.global_position + Vector3.UP * target.radius * 1.5
+		var at: Vector2 = game.camera.unproject_position(above) - Vector2(0, 8)
+		var fade := clampf((2.5 - target.age) * 2.0, 0.0, 1.0)
+		draw_colored_polygon(PackedVector2Array([at, at + Vector2(-13, -20), at + Vector2(13, -20)]), Color(INK, fade))
+		draw_colored_polygon(PackedVector2Array([at - Vector2(0, 5), at + Vector2(-8, -17), at + Vector2(8, -17)]), Color(GOLD, fade))
+
+
+func _crosshair(at: Vector2) -> void:
+	var color := LIME
+	if game.over_target:
+		color = Color.WHITE
+	elif game.over_no_shoot:
+		color = SKY
+	var ring := 27.0 + _kick * 12.0
+	draw_arc(at, ring, 0, TAU, 48, INK, 9, true)
+	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		draw_line(at + direction * (ring - 13), at + direction * (ring + 17), INK, 10)
+		draw_line(at + direction * (ring - 11), at + direction * (ring + 15), color, 5)
+	draw_arc(at, ring, 0, TAU, 48, color, 4.5, true)
+	draw_circle(at, 6, INK)
+	draw_circle(at, 4, color)
+	if game.over_no_shoot:
+		_text("DON'T SHOOT", at + Vector2(-72, 76), 24, SKY)
+
+
+func _title_screen() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(INK, 0.35))
+	var middle := size * 0.5
+	_centered("TARGET PRACTICE", 118, 76, CREAM)
+	draw_rect(Rect2(0, 156, size.x, 190), Color(INK, 0.55))
+	_round_icon(Vector2(middle.x - 400, 232), Color("d8281e"), Color("f7f4ec"), "10 / 25 / 50")
+	_round_icon(Vector2(middle.x - 230, 232), Color("ff7a00"), Color("1b1d22"), "75, moving")
+	_round_icon(Vector2(middle.x - 60, 232), Color("ffc400"), Color("1b1d22"), "200, quick")
+	_text("Bottles, cans", Vector2(middle.x + 50, 212), 22, CREAM)
+	_text("and melons: 30-40", Vector2(middle.x + 50, 240), 22, CREAM)
+	_text("Lanterns: 60", Vector2(middle.x + 50, 274), 22, CREAM)
+	var at := Vector2(middle.x + 380, 232)
+	draw_rect(Rect2(at - Vector2(50, 50), Vector2(100, 100)), Color("f7f4ec"))
+	draw_rect(Rect2(at - Vector2(45, 45), Vector2(90, 90)), Color("1f5fbf"))
+	draw_line(at + Vector2(-34, -34), at + Vector2(34, 34), Color("f7f4ec"), 14)
+	draw_line(at + Vector2(-34, 34), at + Vector2(34, -34), Color("f7f4ec"), 14)
+	_label("DON'T SHOOT", at + Vector2(0, 84), 22)
+	for i in game.LEVELS.size():
+		var card := card_rect(i)
+		var chosen: bool = i == game.level_index
+		draw_rect(card, Color(INK, 0.85 if chosen else 0.6))
+		draw_rect(card, GOLD if chosen else Color(CREAM, 0.3), false, 4.0 if chosen else 1.5)
+		var center := card.get_center().x
+		_label("%d.  %s" % [i + 1, game.LEVELS[i].TITLE], Vector2(center, card.position.y + 36), 26)
+		_label(game.LEVELS[i].BLURB, Vector2(center, card.position.y + 65), 19)
+		_label("Best  %d" % game.best_scores[i], Vector2(center, card.position.y + 94), 19)
+	_centered("Click a level, or use the arrows or D-pad, then A", size.y - 36, 26, GOLD)
+
+
+func card_rect(index: int) -> Rect2:
+	var card := Vector2(284, 110)
+	var gap := 16.0
+	var column := index % CARDS_PER_ROW
+	var row := index / CARDS_PER_ROW
+	var left := size.x * 0.5 + (column - CARDS_PER_ROW * 0.5) * (card.x + gap) + gap * 0.5
+	return Rect2(Vector2(left, size.y - 320 + row * (card.y + gap)), card)
+
+
+## Which level card is at this point, or -1.
+func card_at(point: Vector2) -> int:
+	for i in game.LEVELS.size():
+		if card_rect(i).has_point(point):
+			return i
+	return -1
+
+
+func _round_icon(at: Vector2, main: Color, band: Color, label: String) -> void:
+	draw_circle(at, 53, Color("15171b"))
+	draw_circle(at, 50, main)
+	draw_circle(at, 31, band)
+	draw_circle(at, 15, main)
+	_label(label, at + Vector2(0, 84), 22)
+
+
+func _label(text: String, at: Vector2, font_size: int) -> void:
+	var width := get_theme_default_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	_text(text, at - Vector2(width * 0.5, 0), font_size, CREAM)
+
+
+func _panel(title: String, lines: Array, prompt: String) -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(INK, 0.62))
+	var y := size.y * 0.5 - 130.0
+	_centered(title, y, 72, GOLD)
+	y += 74
+	for line: String in lines:
+		_centered(line, y, 25, CREAM)
+		y += 40
+	if prompt != "":
+		_centered(prompt, y + 34, 30, CORAL)
+
+
+func _plate(rect: Rect2) -> void:
+	draw_rect(rect, Color(INK, 0.78))
+	draw_rect(Rect2(rect.position, Vector2(rect.size.x, 4)), GOLD)
+
+
+func _text(text: String, at: Vector2, font_size: int, color: Color) -> void:
+	var font := get_theme_default_font()
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 8, Color(INK, color.a))
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+
+func _centered(text: String, y: float, font_size: int, color: Color) -> void:
+	var width := get_theme_default_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	_text(text, Vector2((size.x - width) * 0.5, y), font_size, color)

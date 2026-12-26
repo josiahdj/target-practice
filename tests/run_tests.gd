@@ -1,0 +1,250 @@
+extends SceneTree
+## Run with: godot --headless --path . --script res://tests/run_tests.gd
+
+const Scoring := preload("res://scripts/scoring.gd")
+const Aim := preload("res://scripts/aim.gd")
+const Target := preload("res://scripts/target.gd")
+
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func check(label: String, passed: bool) -> void:
+	print(("ok    " if passed else "FAIL  ") + label)
+	if not passed:
+		failures += 1
+
+
+func _run() -> void:
+	_test_rules()
+	_test_target()
+	_test_sounds()
+	await _test_game()
+	print("%d failure(s)" % failures)
+	quit(1 if failures else 0)
+
+
+func _test_sounds() -> void:
+	var sounds: Dictionary = preload("res://scripts/sfx.gd").SOUNDS
+	var bonus: Dictionary = preload("res://scripts/main.gd").BONUS_SOUND
+	for what in Scoring.BONUS_POINTS:
+		check("a %s has its own sound" % what, sounds.has(bonus.get(what, "")))
+	var used := RegEx.create_from_string("(?:sfx\\.play\\(|sound :?= )\"(\\w+)\"")
+	for found in used.search_all(FileAccess.get_file_as_string("res://scripts/main.gd")):
+		check("the game has a \"%s\" sound" % found.get_string(1), sounds.has(found.get_string(1)))
+
+
+func _test_rules() -> void:
+	var rules := Scoring.new()
+	for i in 4:
+		rules.register_hit(10)
+	check("four hits stay at x1", rules.score == 40 and rules.multiplier() == 1)
+	check("fifth hit scores at x2", rules.register_hit(10) == 20)
+	rules.register_miss()
+	check("miss resets the streak", rules.streak == 0 and rules.best_streak == 5)
+	check("accuracy counts misses", rules.accuracy() == 83)
+	rules.register_no_shoot()
+	check("no-shoot penalty never goes below zero", rules.score == 0)
+	for i in 100:
+		rules.register_hit(1)
+	check("multiplier is capped", rules.multiplier() == Scoring.MAX_MULTIPLIER)
+	check("center beats edge", Scoring.target_points(0.0) > Scoring.target_points(0.9))
+	check("stick deadzone", Aim.stick_velocity(Vector2(0.1, 0), 0, false) == Vector2.ZERO)
+	var free_speed := Aim.stick_velocity(Vector2.RIGHT, 0, false).x
+	check("stick slows over a target", Aim.stick_velocity(Vector2.RIGHT, 0, true).x < free_speed)
+	check("stick speeds up when held", Aim.stick_velocity(Vector2.RIGHT, 1, false).x > free_speed)
+
+
+func _test_target() -> void:
+	for mode: String in ["rise", "swing", "flip", "drop"]:
+		var target := Target.new()
+		target.setup(Target.Kind.STANDARD, {"at": Vector3(2, 1, -5), "size": 1.0, "mode": mode}, 1.0, 3.0)
+		root.add_child(target)
+		check("%s: hidden target cannot be hit" % mode, not target.can_be_hit())
+		target._process(1.0)
+		check("%s: raised target can be hit" % mode, target.can_be_hit())
+		var face: Vector3 = target._model.global_position
+		check("%s: picture lines up with the hit area" % mode, face.distance_to(target.global_position) < 0.01)
+		var level := Vector3(2, target.position.y, 0)
+		check("%s: edge ray lands on the edge" % mode, is_equal_approx(target.hit_offset(level + Vector3.RIGHT, Vector3.FORWARD), 1.0))
+		check("%s: backward ray misses" % mode, target.hit_offset(level, Vector3.BACK) == INF)
+		target.free()
+
+
+func _test_game() -> void:
+	var game: Node = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	check("game starts at the title", game.state == game.State.TITLE)
+	check("HUD fills the screen", game.hud.size == game._screen())
+	for action: Array in [["fire", JOY_BUTTON_A], ["scope", JOY_BUTTON_LEFT_SHOULDER], ["next", JOY_BUTTON_DPAD_RIGHT]]:
+		var button := InputEventJoypadButton.new()
+		button.button_index = action[1]
+		button.pressed = true
+		check("controller button: %s" % action[0], InputMap.event_is_action(button, action[0]))
+	for action: Array in [["fire", JOY_AXIS_TRIGGER_RIGHT], ["scope", JOY_AXIS_TRIGGER_LEFT]]:
+		var trigger := InputEventJoypadMotion.new()
+		trigger.axis = action[1]
+		trigger.axis_value = 1.0
+		check("controller trigger: %s" % action[0], InputMap.event_is_action(trigger, action[0]))
+	check("level cards can be picked", game.hud.card_at(game.hud.card_rect(6).get_center()) == 6 and game.hud.card_at(Vector2.ZERO) == -1)
+	check("level cards fit on screen", Rect2(Vector2.ZERO, game._screen()).encloses(game.hud.card_rect(0)) and Rect2(Vector2.ZERO, game._screen()).encloses(game.hud.card_rect(game.LEVELS.size() - 1)))
+	game.set_process(false)
+
+	var older := ConfigFile.new()
+	older.set_value("scores", "dusk_range", 4321)
+	older.save("user://test_older.cfg")
+	game._load_settings("user://not_there.cfg", ProjectSettings.globalize_path("user://test_older.cfg"))
+	check("scores from before the rename are kept", game.best_scores[0] == 4321)
+	var newer := ConfigFile.new()
+	newer.set_value("scores", "dusk_range", 5000)
+	newer.save("user://test_newer.cfg")
+	game._load_settings("user://test_newer.cfg", ProjectSettings.globalize_path("user://test_older.cfg"))
+	check("the new save wins once there is one", game.best_scores[0] == 5000)
+	for name: String in ["test_older.cfg", "test_newer.cfg"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + name))
+	game._load_settings()
+
+	for index in game.LEVELS.size():
+		game.show_level(index)
+		var title: String = game.LEVELS[index].TITLE
+		check("%s: has enough target spots" % title, game.level.spots.size() >= 20)
+		check("%s: has bonus items" % title, game.level.extras.size() >= 5)
+		var starved := 0
+		for second in 58:
+			game.time_left = 60.0 - second
+			game.level.advance(1.0)
+			game._update_camera(1.0)
+			var seen := 0
+			for spot: Dictionary in game.level.spots:
+				if game.level.usable(spot, game.camera.position):
+					var at: Vector2 = game.camera.unproject_position(spot["at"])
+					if Rect2(Vector2.ZERO, game._screen()).has_point(at):
+						seen += 1
+			if seen < 3:
+				starved += 1
+		check("%s: always has targets in view (%d gaps)" % [title, starved], starved <= game.level.quiet_seconds)
+		game.start_round()
+		check("%s: mentions the scope at the start" % title, game.hud._notice.contains("Scope") and game.hud._notice_left > 3.0)
+		game.state = game.State.PLAYING
+		var right_click := InputEventMouseButton.new()
+		right_click.button_index = MOUSE_BUTTON_RIGHT
+		right_click.pressed = true
+		game._input(right_click)
+		game._update_camera(1.0)
+		check("%s: right-click opens the scope" % title, game.scoped and game.camera.fov < 30.0)
+		game._input(right_click)
+		check("%s: right-click closes the scope" % title, not game.scoped and game.camera.fov == game.NORMAL_FOV)
+
+		var strays := 0
+		for path: Dictionary in game.level.flyers(0.8, game.camera.position) + game.level.flyers(0.1, game.camera.position):
+			var middle: Vector3 = path["from"] + path["velocity"] * path["seconds"] * 0.5 + Vector3.DOWN * path.get("gravity", 0.0) * pow(path["seconds"] * 0.5, 2) * 0.5
+			game.scoped = false
+			game._update_camera(1.0)
+			if game.camera.is_position_behind(middle) or not Rect2(Vector2.ZERO, game._screen()).has_point(game.camera.unproject_position(middle)):
+				strays += 1
+		check("%s: flyers cross the view" % title, strays == 0)
+	_test_moving_targets(game)
+
+	game.show_level(0)
+	game.start_round()
+	for extra in game.targets.get_children():
+		extra.free()
+	game.state = game.State.PLAYING
+	var from: Vector2 = game.crosshair
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2(20, -10)
+	game._input(motion)
+	check("mouse moves the crosshair", game.crosshair.is_equal_approx(from + Vector2(20, -10)))
+	game.shoot()
+	check("empty shot is a miss", game.rules.shots == 1 and game.rules.hits == 0)
+
+	var plate := _place(game, Target.Kind.STANDARD, Vector3(0, 2, -3))
+	check("aimed shot is a bullseye", game.rules.hits == 1 and game.rules.score == 50 and not plate.alive)
+	_place(game, Target.Kind.NO_SHOOT, Vector3(3, 2, -3))
+	check("no-shoot costs points and streak", game.rules.score == 0 and game.rules.streak == 0)
+	var bottle := Target.new()
+	bottle.setup_bonus({"at": Vector3(-3, 1, -3), "what": "bottle"})
+	game.targets.add_child(bottle)
+	_aim_and_shoot(game, bottle)
+	check("bottle scores its bonus", game.rules.score == Scoring.BONUS_POINTS["bottle"])
+
+	var shots: int = game.rules.shots
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	game._input(click)
+	game._process(0.05)
+	check("early click waits", game.rules.shots == shots)
+	game._process(0.08)
+	game._process(0.01)
+	check("early click then fires once", game.rules.shots == shots + 1)
+
+	game.crosshair = Vector2(420, 330)
+	game._update_camera(1.0)
+	var aimed: Vector3 = game._aim_direction()
+	game.toggle_scope()
+	check("scope opens on the same point", game._aim_direction().angle_to(aimed) < 0.002)
+	game._update_camera(1.0)
+	check("scope zooms in", game.camera.fov < 25.0)
+	game._move_crosshair(Vector2(60, 0))
+	game._update_camera(1.0)
+	check("scope pans", game._aim_direction().angle_to(aimed) > 0.01)
+	aimed = game._aim_direction()
+	game.toggle_scope()
+	check("scope closes on the same point", game._aim_direction().angle_to(aimed) < 0.002)
+
+	game._move_crosshair(Vector2(99999, 99999))
+	check("crosshair stays fully on screen", game.crosshair == game._screen() - Vector2.ONE * Aim.EDGE_MARGIN)
+	game._pause()
+	var before: float = game.time_left
+	game._process(0.5)
+	check("pause stops the clock", game.time_left == before)
+	game._resume()
+	game.demo = true  # demo rounds never save a best score
+	game.time_left = 0.01
+	game._process(0.1)
+	check("round ends at zero", game.state == game.State.RESULTS)
+	game.free()
+
+
+func _test_moving_targets(game: Node) -> void:
+	for index in game.LEVELS.size():
+		game.show_level(index)
+		var moving: Array = game.level.spots.filter(func(spot: Dictionary) -> bool: return spot.has("carry"))
+		if moving.is_empty():
+			continue
+		var title: String = game.LEVELS[index].TITLE
+		var target := Target.new()
+		target.setup(Target.Kind.STANDARD, moving[0], 1.0, 9.0)
+		game.targets.add_child(target)
+		target._process(1.0)
+		var before := target.global_position
+		game.level.advance(0.5)
+		target._process(0.01)
+		check("%s: targets move with what they ride on" % title, target.global_position.distance_to(before) > 0.01 and target.global_position.is_equal_approx(moving[0]["at"]))
+		game.state = game.State.PLAYING
+		game._pause()
+		var clock: float = game.level.clock
+		game._process(0.5)
+		check("%s: machinery stops while paused" % title, game.level.clock == clock)
+		game._resume()
+		game._go_to_title()
+
+
+func _place(game: Node, kind: int, at: Vector3) -> Target:
+	var target := Target.new()
+	target.setup(kind, {"at": at, "size": 1.0, "mode": "rise"}, 1.0, 3.0)
+	game.targets.add_child(target)
+	target._process(1.0)
+	_aim_and_shoot(game, target)
+	return target
+
+
+func _aim_and_shoot(game: Node, target: Target) -> void:
+	game.crosshair = game.camera.unproject_position(target.global_position)
+	game._cooldown = 0.0
+	game.shoot()
