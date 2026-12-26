@@ -1,6 +1,6 @@
 # Target Practice
 
-A shooting gallery with eight 60-second levels, made with Godot 4.8. Double-click `play.command` to play.
+A shooting gallery in the style of the old Wii game, "Link's Crossbow Training" (2007), with eight 60-second levels, made with Godot 4.8. Double-click `play.command` to play.
 
 1. **Dusk Range**: stand and shoot
 2. **Clay Field**: clays thrown through the air, later in pairs
