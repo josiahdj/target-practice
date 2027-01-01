@@ -17,6 +17,8 @@ const SOUNDS := {
 ## The shot sits a little behind the hit, because you hear it every time.
 const VOLUME_DB := {"shot": -4.0}
 
+var volume := 1.0  # the effects volume setting, from 0 to 1
+
 var _players: Array[AudioStreamPlayer] = []
 var _next := 0
 
@@ -29,9 +31,11 @@ func _ready() -> void:
 
 
 func play(sound: String, pitch := 1.0) -> void:
+	if volume <= 0.0:
+		return
 	var player := _players[_next]
 	_next = (_next + 1) % _players.size()
 	player.stream = SOUNDS[sound].pick_random()
-	player.volume_db = VOLUME_DB.get(sound, 0.0)
+	player.volume_db = VOLUME_DB.get(sound, 0.0) + linear_to_db(volume)
 	player.pitch_scale = pitch
 	player.play()

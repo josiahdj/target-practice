@@ -25,12 +25,14 @@ A shooting gallery in the style of the old Wii game, "Link's Crossbow Training" 
 | Full screen | F | |
 | High or fast graphics | G | X |
 
+**Settings** on the main menu has effects volume, graphics, full screen and crosshair size and color for everyone, stick speed and aim assist for controller sticks, and resets for settings and best scores. Shoot or click a row to change it, or use left and right.
+
 The view never turns as you aim; it moves only when a level walks or floats you through the scene. The mouse puts the crosshair where the pointer is, and a stick pushes it around. The scope is a magnifying circle around the crosshair. A light gun that acts as a mouse should work the same way, but none has been tried yet.
 
 ## Changing how it feels
 
 - `scripts/scoring.gd`: points, combo length and maximum multiplier
-- `scripts/aim.gd`: stick speed and aim assist. `TARGET_SLOWDOWN` is how much the stick slows on a target; lower is slower. `scoped_stick_scale()` is how much it slows in the scope
+- `scripts/aim.gd`: stick speed and aim assist. `TARGET_SLOWDOWN` is how much the stick slows on a target; lower is slower. `scoped_stick_scale()` is how much it slows in the scope. `ASSIST` is what each aim assist choice does
 - `scripts/lens.gd`: size of the scope's circle
 - `scripts/spawner.gd`: how often targets appear and how long they stay
 - `scripts/levels/`: one file per level. `wait_scale` and `stay_scale` adjust its pace.

@@ -95,6 +95,9 @@ func _test_game() -> void:
 	check("level cards can be picked", game.hud.card_at(game.hud.card_rect(6).get_center()) == 6 and game.hud.card_at(Vector2.ZERO) == -1)
 	check("level cards fit on screen", Rect2(Vector2.ZERO, game._screen()).encloses(game.hud.card_rect(0)) and Rect2(Vector2.ZERO, game._screen()).encloses(game.hud.card_rect(game.LEVELS.size() - 1)))
 	game.set_process(false)
+	# Never touch the real save, and play with the default settings.
+	game.saved.path = "user://test_settings.cfg"
+	game.saved.reset_settings()
 
 	var older := ConfigFile.new()
 	older.set_value("scores", "dusk_range", 4321)
@@ -108,7 +111,8 @@ func _test_game() -> void:
 	check("the new save wins once there is one", game.saved.best_scores[0] == 5000)
 	for name: String in ["test_older.cfg", "test_newer.cfg"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + name))
-	game.saved.load_file()
+	game.saved.reset_scores()
+	game.saved.reset_settings()
 
 	for index in game.LEVELS.size():
 		game.show_level(index)
@@ -272,7 +276,53 @@ func _test_game() -> void:
 	game._process(0.1)
 	check("round ends at zero", game.state == game.State.RESULTS)
 	await _test_menus(game)
+	await _test_settings(game)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(game.saved.path))
 	game.free()
+
+
+func _test_settings(game: Node) -> void:
+	game._go_to_title()
+	_click_button(game, 1)
+	check("Settings opens from the main menu", game.state == game.State.SETTINGS)
+	check("settings fit on screen", Rect2(Vector2.ZERO, game._screen()).encloses(game.menu.rect(game.menu.labels.size() - 1, game._screen())))
+	_click_button(game, 0)
+	check("a shot on a setting moves it on, wrapping", game.saved.volume == 0 and game.menu.labels[0] == "Effects volume: 0%" and game.sfx.volume == 0.0)
+	await _press(game, "previous")
+	check("left steps a setting back", game.saved.volume == 100)
+	await _press(game, "next")
+	await _press(game, "next")
+	check("right steps it on", game.saved.volume == 25 and game.menu.selected == 0)
+	await process_frame  # or the clicks would still see right as just pressed
+	for row in range(1, 7):
+		_click_button(game, row)
+	check("a shot changes each row's setting", game.saved.high_quality != (OS.get_environment("SteamDeck") != "1") and game.saved.stick_speed == 125 and game.saved.aim_assist == "High" and game.saved.crosshair_size == "Large" and game.saved.crosshair_color == "Yellow")
+	var kept: RefCounted = game.saved.get_script().new(game.LEVELS.map(func(script: GDScript) -> String: return script.TITLE))
+	kept.load_file(game.saved.path)
+	for setting: String in game.saved.CHOICES:
+		check("the %s setting is saved" % setting, kept.get(setting) == game.saved.get(setting))
+
+	game.saved.best_scores[0] = 900
+	_click_button(game, 8)
+	check("resetting scores asks first", game.state == game.State.CONFIRM_RESET and game.menu.labels[game.menu.selected] == "Keep")
+	_click_button(game, 0)
+	check("Keep keeps them", game.state == game.State.SETTINGS and game.saved.best_scores[0] == 900)
+	_click_button(game, 8)
+	_click_button(game, 1)
+	check("Reset clears scores, not settings", game.saved.best_scores[0] == 0 and game.saved.volume == 25)
+	_click_button(game, 7)
+	_click_button(game, 1)
+	check("settings can be reset", game.saved.volume == 100 and game.saved.stick_speed == 100 and game.saved.crosshair_color == "Lime")
+
+	var free_speed := Aim.stick_velocity(Vector2.RIGHT, 0, false).x
+	check("stick speed setting scales the stick", is_equal_approx(Aim.stick_velocity(Vector2.RIGHT, 0, false, 0.0, 1.5).x, free_speed * 1.5))
+	check("Normal aim assist is the tuned feel", Aim.ASSIST["Normal"] == {"slowdown": Aim.TARGET_SLOWDOWN, "hit_bonus": Aim.STICK_HIT_BONUS})
+	check("every assist choice has values", game.saved.CHOICES["aim_assist"].all(func(name: String) -> bool: return Aim.ASSIST.has(name)))
+	var levels: Array = game.saved.CHOICES["aim_assist"].map(func(name: String) -> Dictionary: return Aim.ASSIST[name])
+	var stronger := range(1, levels.size()).all(func(i: int) -> bool: return levels[i]["slowdown"] < levels[i - 1]["slowdown"] and levels[i]["hit_bonus"] > levels[i - 1]["hit_bonus"])
+	check("each aim assist choice is stronger than the one before", stronger)
+	_click_button(game, 9)
+	check("Back leaves the settings", game.state == game.State.TITLE)
 
 
 ## A whole session with nothing but a pointer and a left click, then the same
@@ -320,8 +370,8 @@ func _test_menus(game: Node) -> void:
 	check("a click off the cards starts nothing", game.state == game.State.LEVEL_SELECT)
 	check("the back button is clear of the cards", game.hud.card_at(game.hud.back_rect().get_center()) == -1)
 	_click(game, game.hud.back_rect().get_center())
-	check("Back goes to the main menu", game.state == game.State.TITLE and game.menu.labels == ["Play", "Quit"])
-	_click_button(game, 1)
+	check("Back goes to the main menu", game.state == game.State.TITLE and game.menu.labels == ["Play", "Settings", "Quit"])
+	_click_button(game, 2)
 	check("Quit asks first", game.state == game.State.CONFIRM_QUIT)
 	check("the question starts on Quit", game.menu.labels[game.menu.selected] == "Quit")
 	_click_button(game, game.menu.labels.find("Stay"))

@@ -1,7 +1,7 @@
 extends Node3D
 ## Runs the round: input, shooting, the camera and game state.
 
-enum State { TITLE, LEVEL_SELECT, CONFIRM_QUIT, COUNTDOWN, PLAYING, PAUSED, RESULTS }
+enum State { TITLE, LEVEL_SELECT, CONFIRM_QUIT, COUNTDOWN, PLAYING, PAUSED, RESULTS, SETTINGS, CONFIRM_RESET }
 
 const Scoring := preload("res://scripts/scoring.gd")
 const Aim := preload("res://scripts/aim.gd")
@@ -80,8 +80,8 @@ func _ready() -> void:
 	hud.game = self
 	layer.add_child(hud)
 	crosshair = _screen() * 0.5
-	saved.high_quality = OS.get_environment("SteamDeck") != "1"
 	saved.load_file()
+	_apply_settings()
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--demo"):
 			demo = true
@@ -158,6 +158,72 @@ func _apply_quality() -> void:
 	lens.msaa_3d = get_viewport().msaa_3d
 
 
+## Puts the saved settings to work. Stick speed, aim assist and the crosshair
+## are read from `saved` where they are used.
+func _apply_settings() -> void:
+	sfx.volume = saved.volume / 100.0
+	var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	if full != saved.fullscreen:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if saved.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	if level != null:
+		_apply_quality()
+
+
+func _change_setting(by: int, setting: String) -> void:
+	saved.change(setting, by)
+	_apply_settings()
+	saved.save_file()
+	if state == State.SETTINGS:
+		_show_settings(menu.selected)
+		if setting == "volume":
+			sfx.play("hit")  # to hear how loud it now is
+
+
+func _show_settings(selected := 0) -> void:
+	state = State.SETTINGS
+	var entries := []
+	for row: Array in [
+		["volume", "Effects volume: %d%%" % saved.volume],
+		["high_quality", "Graphics: %s" % ("High" if saved.high_quality else "Fast")],
+		["fullscreen", "Full screen: %s" % ("On" if saved.fullscreen else "Off")],
+		["crosshair_size", "Crosshair size: %s" % saved.crosshair_size],
+		["crosshair_color", "Crosshair color: %s" % saved.crosshair_color],
+		# A mouse or gun points straight at things, so these are for sticks alone.
+		["stick_speed", "Stick speed: %d%%" % saved.stick_speed],
+		["aim_assist", "Aim assist: %s" % saved.aim_assist],
+	]:
+		entries.append([row[1], _change_setting.bind(1, row[0]), _change_setting.bind(row[0])])
+	entries.append(["Reset settings", _ask_to_reset.bind("settings")])
+	entries.append(["Reset scores", _ask_to_reset.bind("scores")])
+	entries.append(["Back", _go_to_title])
+	menu = Menu.new(entries)
+	menu.button = Vector2(520, 48)
+	menu.gap = 6.0
+	menu.top = -288.0
+	# The empty heading only sets the resets and Back apart.
+	menu.headings = {0: "EVERYONE", 5: "CONTROLLER STICK", 7: ""}
+	menu.heading_space = 32.0
+	menu.selected = selected
+
+
+## what is "settings" or "scores".
+func _ask_to_reset(what: String) -> void:
+	var row: int = menu.selected
+	state = State.CONFIRM_RESET
+	# Keep comes first, so that pressing twice by accident loses nothing.
+	menu = Menu.new([["Keep", _show_settings.bind(row)], ["Reset", _reset.bind(what, row)]])
+
+
+func _reset(what: String, row: int) -> void:
+	if what == "scores":
+		saved.reset_scores()
+	else:
+		saved.reset_settings()
+		_apply_settings()
+	saved.save_file()
+	_show_settings(row)
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and not demo:
 		_point_at(event.position)
@@ -220,13 +286,12 @@ func _process(delta: float) -> void:
 
 func _read_buttons() -> void:
 	if Input.is_action_just_pressed("fullscreen"):
-		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_change_setting(1, "fullscreen")
 	if Input.is_action_just_pressed("quality"):
-		saved.high_quality = not saved.high_quality
-		_apply_quality()
-		hud.show_notice("Graphics: %s" % ("high" if saved.high_quality else "fast"), 1.5)
-		saved.save_file()
+		_change_setting(1, "high_quality")
+		# The settings screen already shows it.
+		if state != State.SETTINGS:
+			hud.show_notice("Graphics: %s" % ("high" if saved.high_quality else "fast"), 1.5)
 	var clicked := _clicked
 	var fire := clicked or Input.is_action_just_pressed("fire")
 	_clicked = false
@@ -241,6 +306,16 @@ func _read_buttons() -> void:
 		State.CONFIRM_QUIT:
 			if back:
 				_go_to_title()
+			else:
+				_read_menu(clicked, fire)
+		State.SETTINGS:
+			if back:
+				_go_to_title()
+			else:
+				_read_menu(clicked, fire)
+		State.CONFIRM_RESET:
+			if back:
+				_show_settings()
 			else:
 				_read_menu(clicked, fire)
 		State.LEVEL_SELECT:
@@ -299,6 +374,10 @@ func _read_menu(clicked: bool, fire: bool) -> void:
 		menu.step(-1)
 	elif Input.is_action_just_pressed("menu_down"):
 		menu.step(1)
+	elif Input.is_action_just_pressed("previous"):
+		menu.adjust(-1)
+	elif Input.is_action_just_pressed("next"):
+		menu.adjust(1)
 	elif fire:
 		menu.choose(menu.item_at(crosshair, _screen()) if clicked else menu.selected)
 
@@ -359,7 +438,7 @@ func _resume() -> void:
 
 func _go_to_title() -> void:
 	_leave_round(State.TITLE)
-	menu = Menu.new([["Play", _go_to_level_select], ["Quit", _ask_to_quit]])
+	menu = Menu.new([["Play", _go_to_level_select], ["Settings", _show_settings], ["Quit", _ask_to_quit]])
 
 
 func _go_to_level_select() -> void:
@@ -514,7 +593,7 @@ func _particles(at: Vector3, mesh: Mesh, amount: int, seconds: float, speed: flo
 func _target_under_crosshair() -> Target:
 	var origin := camera.global_position
 	var direction := _aim_direction()
-	var reach := Aim.STICK_HIT_BONUS if _using_stick else 1.0
+	var reach: float = Aim.ASSIST[saved.aim_assist]["hit_bonus"] if _using_stick else 1.0
 	var best: Target = null
 	for target: Target in targets.get_children():
 		var limit := 1.0 if target.kind == Target.Kind.NO_SHOOT else reach
@@ -554,13 +633,14 @@ func _move_by_stick(stick: Vector2, delta: float) -> void:
 		return
 	_using_stick = true
 	var slow := Aim.scoped_stick_scale(level.scope_fov, NORMAL_FOV) if scoped else 1.0
+	var slowdown: float = Aim.ASSIST[saved.aim_assist]["slowdown"]
 	for i in STICK_STEPS:
 		var target := _target_under_crosshair()
-		var worth_it := target != null and target.kind != Target.Kind.NO_SHOOT
+		var worth_it := slowdown < 1.0 and target != null and target.kind != Target.Kind.NO_SHOOT
 		if worth_it:
 			_stick_held = 0.0  # build up speed again after leaving
 		# Scaling the target's speed too keeps the scoped stick able to follow it.
-		var speed := Aim.stick_velocity(stick, _stick_held, worth_it, _speed_on_screen(target) / slow if worth_it else 0.0) * slow
+		var speed := Aim.stick_velocity(stick, _stick_held, worth_it, _speed_on_screen(target) / slow if worth_it else 0.0, saved.stick_speed / 100.0, slowdown) * slow
 		_move_crosshair(speed * delta / STICK_STEPS)
 
 

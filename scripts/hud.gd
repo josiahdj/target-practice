@@ -8,6 +8,10 @@ const LIME := Color("b6ff2e")
 const SKY := Color("8fc1ff")
 const GOLD := Color("ffc531")
 const CARDS_PER_ROW := 4
+## The crosshair settings. No white or blue, which mean "on a target" and
+## "don't shoot".
+const CROSSHAIR_COLORS := {"Lime": LIME, "Yellow": Color("ffe81f"), "Pink": Color("ff4fd8"), "Aqua": Color("1fffd0")}
+const CROSSHAIR_SCALES := {"Small": 0.7, "Normal": 1.0, "Large": 1.35, "Huge": 1.75}
 
 var game: Node  # main.gd
 var _popups: Array[Dictionary] = []
@@ -57,6 +61,11 @@ func _draw() -> void:
 			_level_screen()
 		game.State.CONFIRM_QUIT:
 			_panel("QUIT THE GAME?", [])
+			_menu()
+		game.State.SETTINGS:
+			_settings_screen()
+		game.State.CONFIRM_RESET:
+			_panel("ARE YOU SURE?", ["This cannot be undone."])
 			_menu()
 		game.State.COUNTDOWN:
 			_playing_hud()
@@ -137,14 +146,12 @@ func _scope() -> void:
 			var tick := at + direction * (14.0 + i * 30.0)
 			var across := direction.orthogonal() * 6.0
 			draw_line(tick - across, tick + across, line, 2.0, true)
-	var color := LIME
-	if game.over_target:
-		color = Color.WHITE
-	elif game.over_no_shoot:
-		color = SKY
+	var color := _aim_color()
+	if game.over_no_shoot:
 		_text("DON'T SHOOT", at + Vector2(-72, 76), 24, SKY)
-	draw_circle(at, 5.0 + _kick * 3.0, INK)
-	draw_circle(at, 3.2 + _kick * 3.0, color)
+	var scale_by: float = CROSSHAIR_SCALES[game.saved.crosshair_size]
+	draw_circle(at, 5.0 * scale_by + _kick * 3.0, INK)
+	draw_circle(at, 3.2 * scale_by + _kick * 3.0, color)
 
 
 ## Small pointers above distant targets that have just appeared.
@@ -159,22 +166,45 @@ func _markers() -> void:
 		draw_colored_polygon(PackedVector2Array([at - Vector2(0, 5), at + Vector2(-8, -17), at + Vector2(8, -17)]), Color(GOLD, fade))
 
 
-func _crosshair(at: Vector2) -> void:
-	var color := LIME
+## The chosen color, unless what is under the crosshair overrides it.
+func _aim_color() -> Color:
 	if game.over_target:
-		color = Color.WHITE
-	elif game.over_no_shoot:
-		color = SKY
-	var ring := 27.0 + _kick * 12.0
-	draw_arc(at, ring, 0, TAU, 48, INK, 9, true)
-	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-		draw_line(at + direction * (ring - 13), at + direction * (ring + 17), INK, 10)
-		draw_line(at + direction * (ring - 11), at + direction * (ring + 15), color, 5)
-	draw_arc(at, ring, 0, TAU, 48, color, 4.5, true)
-	draw_circle(at, 6, INK)
-	draw_circle(at, 4, color)
+		return Color.WHITE
+	if game.over_no_shoot:
+		return SKY
+	return CROSSHAIR_COLORS[game.saved.crosshair_color]
+
+
+func _crosshair(at: Vector2) -> void:
+	_reticle(at, _aim_color(), _kick)
 	if game.over_no_shoot:
 		_text("DON'T SHOOT", at + Vector2(-72, 76), 24, SKY)
+
+
+## The crosshair itself, at the chosen size.
+func _reticle(at: Vector2, color: Color, kick_by := 0.0) -> void:
+	draw_set_transform(at, 0.0, Vector2.ONE * CROSSHAIR_SCALES[game.saved.crosshair_size])
+	var ring := 27.0 + kick_by * 12.0
+	draw_arc(Vector2.ZERO, ring, 0, TAU, 48, INK, 9, true)
+	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		draw_line(direction * (ring - 13), direction * (ring + 17), INK, 10)
+		draw_line(direction * (ring - 11), direction * (ring + 15), color, 5)
+	draw_arc(Vector2.ZERO, ring, 0, TAU, 48, color, 4.5, true)
+	draw_circle(Vector2.ZERO, 6, INK)
+	draw_circle(Vector2.ZERO, 4, color)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _settings_screen() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(INK, 0.62))
+	_centered("SETTINGS", size.y * 0.5 - 312, 60, GOLD)
+	_menu()
+	# A sample beside the crosshair rows.
+	var row: Rect2 = game.menu.rect(3, size)
+	var at := Vector2(row.end.x + 120, row.end.y)
+	_plate(Rect2(at - Vector2(90, 90), Vector2(180, 180)))
+	_reticle(at, CROSSHAIR_COLORS[game.saved.crosshair_color])
+	_centered("Click to change, or use left and right", size.y - 18, 24, CREAM)
 
 
 func _title_screen() -> void:
@@ -281,9 +311,12 @@ func _menu() -> void:
 	for i in menu.labels.size():
 		var rect: Rect2 = menu.rect(i, size)
 		var chosen: bool = i == menu.selected
+		if menu.headings.has(i):
+			_centered(menu.headings[i], rect.position.y - 10, 24, GOLD)
 		draw_rect(rect, Color(GOLD, 0.95) if chosen else Color(INK, 0.85))
 		draw_rect(rect, CREAM if chosen else Color(CREAM, 0.45), false, 4.0 if chosen else 2.0)
-		_centered(menu.labels[i], rect.get_center().y + 13, 38, CREAM)
+		var font_size := 38 if rect.size.y >= 76 else 28
+		_centered(menu.labels[i], rect.get_center().y + font_size * 0.34, font_size, CREAM)
 
 
 func _plate(rect: Rect2) -> void:
