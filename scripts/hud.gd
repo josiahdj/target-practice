@@ -87,7 +87,8 @@ func _draw() -> void:
 			])
 			if game.results_ready():
 				_menu()
-	if _notice_left > 0.0:
+	# The settings fill the screen, and show their own values.
+	if _notice_left > 0.0 and game.state != game.State.SETTINGS:
 		# Below the buttons while a menu is up, so it does not cover the heading.
 		_centered(_notice, 160 if game.menu == null else size.y - 70, 36, CREAM)
 

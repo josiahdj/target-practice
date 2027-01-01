@@ -56,11 +56,13 @@ var lens := Lens.new()
 var _built := {}
 var _using_stick := false
 var _stick_held := 0.0
+var _grip := 0.0  # how far aim assist has taken hold of the stick, 0 to 1
 var _cooldown := 0.0
 var _clicked := false
 var _shot_wanted := 0.0
 var _results_age := 0.0
 var _paused_from: int = State.PLAYING
+var _settings_row := 0  # the row last changed, to come back to it mid-round
 var _shot_dir := ""
 var _demo_clock := 0.0
 var _demo_shots := 0
@@ -174,7 +176,8 @@ func _change_setting(by: int, setting: String) -> void:
 	_apply_settings()
 	saved.save_file()
 	if state == State.SETTINGS:
-		_show_settings(menu.selected)
+		_settings_row = menu.selected
+		_show_settings(_settings_row)
 		if setting == "volume":
 			sfx.play("hit")  # to hear how loud it now is
 
@@ -195,7 +198,7 @@ func _show_settings(selected := 0) -> void:
 		entries.append([row[1], _change_setting.bind(1, row[0]), _change_setting.bind(row[0])])
 	entries.append(["Reset settings", _ask_to_reset.bind("settings")])
 	entries.append(["Reset scores", _ask_to_reset.bind("scores")])
-	entries.append(["Back", _go_to_title])
+	entries.append(["Back", _leave_settings])
 	menu = Menu.new(entries)
 	menu.button = Vector2(520, 48)
 	menu.gap = 6.0
@@ -260,7 +263,7 @@ func _process(delta: float) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CONFINED_HIDDEN
 	_cooldown = maxf(0.0, _cooldown - delta)
 	_shot_wanted = maxf(0.0, _shot_wanted - delta)
-	if state != State.PAUSED:
+	if not _in_pause():
 		level.advance(delta)
 	match state:
 		State.COUNTDOWN:
@@ -309,8 +312,11 @@ func _read_buttons() -> void:
 			else:
 				_read_menu(clicked, fire)
 		State.SETTINGS:
-			if back:
-				_go_to_title()
+			# Start goes straight back into a paused round, to try a change.
+			if pause and _in_pause():
+				_resume()
+			elif back:
+				_leave_settings()
 			else:
 				_read_menu(clicked, fire)
 		State.CONFIRM_RESET:
@@ -423,10 +429,32 @@ func elapsed() -> float:
 
 func _pause() -> void:
 	_paused_from = state
-	state = State.PAUSED
-	menu = Menu.new([["Resume", _resume], ["Restart", start_round], ["Leave", _go_to_level_select]])
 	targets.process_mode = Node.PROCESS_MODE_DISABLED
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_show_pause_menu()
+
+
+func _show_pause_menu(selected := 0) -> void:
+	state = State.PAUSED
+	menu = Menu.new([["Resume", _resume], ["Restart", start_round], ["Settings", _show_settings_mid_round], ["Leave", _go_to_level_select]])
+	menu.top = -80.0  # four buttons, clear of the notices along the bottom
+	menu.selected = selected
+
+
+func _show_settings_mid_round() -> void:
+	_show_settings(_settings_row)
+
+
+## Whether a round is waiting, on the pause menu or the settings opened from it.
+func _in_pause() -> bool:
+	return targets.process_mode == Node.PROCESS_MODE_DISABLED
+
+
+func _leave_settings() -> void:
+	if _in_pause():
+		_show_pause_menu(2)  # still on Settings, to go straight back in
+	else:
+		_go_to_title()
 
 
 func _resume() -> void:
@@ -628,20 +656,37 @@ func _read_stick(delta: float) -> void:
 ## Moves in short steps, so a fast crosshair cannot jump over a small target
 ## without slowing down on it.
 func _move_by_stick(stick: Vector2, delta: float) -> void:
-	_stick_held = _stick_held + delta if stick.length() > 0.9 else 0.0
-	if stick.length() <= Aim.STICK_DEADZONE:
+	var tilt := stick.length()
+	if tilt > Aim.BOOST_FROM:
+		_stick_held += delta
+	elif tilt < Aim.BOOST_KEEP:
+		_stick_held = 0.0
+	var slowdown: float = Aim.ASSIST[saved.aim_assist]["slowdown"]
+	if tilt <= Aim.STICK_DEADZONE:
+		# A stick starting out on a target is already gripped by it.
+		_grip = 1.0 if _gripping_target(slowdown) != null else 0.0
 		return
 	_using_stick = true
 	var slow := Aim.scoped_stick_scale(level.scope_fov, NORMAL_FOV) if scoped else 1.0
-	var slowdown: float = Aim.ASSIST[saved.aim_assist]["slowdown"]
+	var top: float = saved.stick_speed / 100.0
 	for i in STICK_STEPS:
-		var target := _target_under_crosshair()
-		var worth_it := slowdown < 1.0 and target != null and target.kind != Target.Kind.NO_SHOOT
-		if worth_it:
-			_stick_held = 0.0  # build up speed again after leaving
+		var target := _gripping_target(slowdown)
+		_grip = move_toward(_grip, 0.0 if target == null else 1.0, delta / STICK_STEPS / Aim.GRIP_TIME)
+		# The boost drains as the grip takes hold, so leaving builds it up again.
+		_stick_held = minf(_stick_held, Aim.BOOST_TIME * (1.0 - _grip))
 		# Scaling the target's speed too keeps the scoped stick able to follow it.
-		var speed := Aim.stick_velocity(stick, _stick_held, worth_it, _speed_on_screen(target) / slow if worth_it else 0.0, saved.stick_speed / 100.0, slowdown) * slow
-		_move_crosshair(speed * delta / STICK_STEPS)
+		var target_speed := _speed_on_screen(target) / slow if target != null else 0.0
+		var loose := Aim.stick_velocity(stick, _stick_held, false, 0.0, top, slowdown)
+		var held := Aim.stick_velocity(stick, _stick_held, true, target_speed, top, slowdown)
+		_move_crosshair(loose.lerp(held, _grip) * slow * delta / STICK_STEPS)
+
+
+## The target that aim assist slows the stick on, or null.
+func _gripping_target(slowdown: float) -> Target:
+	if slowdown >= 1.0:
+		return null
+	var target := _target_under_crosshair()
+	return null if target != null and target.kind == Target.Kind.NO_SHOOT else target
 
 
 ## How fast a target crosses the view, in pixels per second.

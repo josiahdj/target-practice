@@ -25,7 +25,7 @@ A shooting gallery in the style of the old Wii game, "Link's Crossbow Training" 
 | Full screen | F | |
 | High or fast graphics | G | X |
 
-**Settings** on the main menu has effects volume, graphics, full screen and crosshair size and color for everyone, stick speed and aim assist for controller sticks, and resets for settings and best scores. Shoot or click a row to change it, or use left and right.
+**Settings**, on the main menu and the pause menu, has effects volume, graphics, full screen and crosshair size and color for everyone, stick speed and aim assist for controller sticks, and resets for settings and best scores. Shoot or click a row to change it, or use left and right. Opened mid-round, Start goes straight back to playing.
 
 The view never turns as you aim; it moves only when a level walks or floats you through the scene. The mouse puts the crosshair where the pointer is, and a stick pushes it around. The scope is a magnifying circle around the crosshair. A light gun that acts as a mouse should work the same way, but none has been tried yet.
 

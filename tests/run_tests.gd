@@ -220,11 +220,13 @@ func _test_game() -> void:
 		slow._process(0.1)
 		game.crosshair = game.camera.unproject_position(slow.global_position)
 		var on: Vector2 = game.crosshair
+		game._move_by_stick(Vector2.ZERO, 0.016)  # at rest on it first
 		game._stick_held = 1.0
 		game._move_by_stick(Vector2.RIGHT, 0.016)
 		var slowed: float = game.crosshair.distance_to(on)
 		slow.free()
 		game.crosshair = on
+		game._move_by_stick(Vector2.ZERO, 0.016)
 		game._stick_held = 1.0
 		game._move_by_stick(Vector2.RIGHT, 0.016)
 		check("stick slows a lot on a %s" % (what if what != "" else "target"), slowed > 0.0 and slowed < game.crosshair.distance_to(on) * 0.25)
@@ -277,6 +279,7 @@ func _test_game() -> void:
 	check("round ends at zero", game.state == game.State.RESULTS)
 	await _test_menus(game)
 	await _test_settings(game)
+	await _test_stick_feel(game)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(game.saved.path))
 	game.free()
 
@@ -325,6 +328,49 @@ func _test_settings(game: Node) -> void:
 	check("Back leaves the settings", game.state == game.State.TITLE)
 
 
+## The crosshair must not lurch while the stick stays pushed.
+func _test_stick_feel(game: Node) -> void:
+	game.saved.reset_settings()
+	game.show_level(0)
+	game.targets.clear()
+	await process_frame
+
+	# A thumb pushing all the way wavers a little.
+	var wavering: Array[float] = []
+	for i in 60:
+		wavering.append(0.89 if i % 9 == 8 else 0.91)
+	check("a wavering stick keeps its speed", _worst_drop(game, wavering, Vector2(40, 100)) < 100.0)
+
+	var steady: Array[float] = []
+	steady.resize(60)
+	steady.fill(1.0)
+	var target := Target.new()
+	target.setup(Target.Kind.STANDARD, {"at": Vector3(0, 2, -9), "size": 0.8, "mode": "flip"}, 1.0, 99.0)
+	game.targets.add_child(target)
+	target._process(1.0)
+	var from: Vector2 = game.camera.unproject_position(target.global_position) - Vector2(450, 0)
+	game.saved.aim_assist = "High"
+	check("aim assist takes hold gradually", _worst_drop(game, steady, from) < 400.0)
+	check("and still holds on", game.crosshair.x < from.x + 600.0)
+	target.free()
+	game.saved.reset_settings()
+
+
+## The most speed lost between two frames, in pixels per second.
+func _worst_drop(game: Node, tilts: Array[float], from: Vector2) -> float:
+	game._move_by_stick(Vector2.ZERO, 1.0 / 60.0)
+	game.crosshair = from
+	var last := 0.0
+	var worst := 0.0
+	for tilt in tilts:
+		var before: float = game.crosshair.x
+		game._move_by_stick(Vector2(tilt, 0), 1.0 / 60.0)
+		var speed: float = (game.crosshair.x - before) * 60.0
+		worst = maxf(worst, last - speed)
+		last = speed
+	return worst
+
+
 ## A whole session with nothing but a pointer and a left click, then the same
 ## menus with keys.
 func _test_menus(game: Node) -> void:
@@ -340,7 +386,7 @@ func _test_menus(game: Node) -> void:
 	var corner: Vector2 = game.hud.pause_rect().get_center()
 	check("the pause button is on screen", Rect2(Vector2.ZERO, game._screen()).encloses(game.hud.pause_rect()))
 	_click(game, corner)
-	check("the corner button pauses the countdown", game.state == game.State.PAUSED and game.menu.labels == ["Resume", "Restart", "Leave"])
+	check("the corner button pauses the countdown", game.state == game.State.PAUSED and game.menu.labels == ["Resume", "Restart", "Settings", "Leave"])
 	_click_button(game, 0)
 	check("Resume goes back to it", game.state == game.State.COUNTDOWN and game.menu == null)
 	game.state = game.State.PLAYING
@@ -350,7 +396,29 @@ func _test_menus(game: Node) -> void:
 	_click_button(game, 1)
 	check("Restart begins the round again", game.state == game.State.COUNTDOWN and game.rules.shots == 0 and game.targets.process_mode == Node.PROCESS_MODE_INHERIT)
 	_click(game, corner)
+	_click(game, corner)
+	var waiting: int = game._paused_from
+	var clock: float = game.level.clock
 	_click_button(game, 2)
+	check("Settings opens from the pause menu", game.state == game.State.SETTINGS)
+	game._process(0.5)
+	check("the round waits behind the settings", game.level.clock == clock and game.targets.process_mode == Node.PROCESS_MODE_DISABLED)
+	_click_button(game, 6)
+	check("a setting changes mid-round", game.saved.aim_assist == "High" and game.state == game.State.SETTINGS)
+	_click_button(game, game.menu.labels.find("Back"))
+	check("Back returns to the pause menu", game.state == game.State.PAUSED and game.menu.labels[game.menu.selected] == "Settings")
+	await _press(game, "fire")
+	check("settings reopen on the row last changed", game.state == game.State.SETTINGS and game.menu.selected == 6)
+	await _press(game, "pause")
+	check("Start goes straight back to the round", game.state == waiting and game.menu == null and game.targets.process_mode == Node.PROCESS_MODE_INHERIT)
+	game.saved.reset_settings()
+	await process_frame  # or the click would still see Start as just pressed
+	_click(game, corner)
+	_click_button(game, 2)
+	await _press(game, "back")
+	check("B returns to the pause menu too", game.state == game.State.PAUSED)
+	await process_frame
+	_click_button(game, 3)
 	check("Leave goes to the levels", game.state == game.State.LEVEL_SELECT and game.menu == null)
 	_click(game, game.hud.card_rect(3).get_center())
 	check("a click starts the card it lands on", game.state == game.State.COUNTDOWN and game.level_index == 3)
@@ -395,7 +463,7 @@ func _test_menus(game: Node) -> void:
 	check("arrows and D-pad move the selection", game.menu.selected == 1)
 	await _press(game, "menu_up")
 	await _press(game, "menu_up")
-	check("the selection wraps around", game.menu.selected == 2)
+	check("the selection wraps around", game.menu.selected == 3)
 	await _press(game, "fire")
 	check("a button chooses what is highlighted", game.state == game.State.LEVEL_SELECT)
 	game.start_round()

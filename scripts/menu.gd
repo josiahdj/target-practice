@@ -58,4 +58,5 @@ func adjust(by: int) -> void:
 
 func choose(index: int) -> void:
 	if index >= 0:
+		selected = index  # a gun can shoot a button it never moved over
 		_actions[index].call()
