@@ -13,7 +13,7 @@ A shooting gallery in the style of the old Wii game, "Link's Crossbow Training" 
 
 | Action | Mouse and keyboard | Xbox controller |
 |---|---|---|
-| Aim | Mouse | Either stick |
+| Aim | Point with the mouse | Either stick |
 | Shoot | Left click or Space | Right trigger, RB or A |
 | Scope (hold) | Right click, E or Shift | Left trigger or LB |
 | Choose a level | Click, or arrow keys | D-pad or left stick |
@@ -22,12 +22,14 @@ A shooting gallery in the style of the old Wii game, "Link's Crossbow Training" 
 | Close the game | Esc on the level screen | Start on the level screen |
 | Full screen | F | |
 | High or fast graphics | G | X |
-| Aim speed | [ and ] | |
+
+The view never turns as you aim; it moves only when a level walks or floats you through the scene. The mouse puts the crosshair where the pointer is, and a stick pushes it around. The scope is a magnifying circle around the crosshair. A light gun that acts as a mouse should work the same way, but none has been tried yet.
 
 ## Changing how it feels
 
 - `scripts/scoring.gd`: points, combo length and maximum multiplier
-- `scripts/aim.gd`: stick speed and aim assist. `TARGET_SLOWDOWN` is how much the stick slows on a target; lower is slower
+- `scripts/aim.gd`: stick speed and aim assist. `TARGET_SLOWDOWN` is how much the stick slows on a target; lower is slower. `scoped_stick_scale()` is how much it slows in the scope
+- `scripts/lens.gd`: size of the scope's circle
 - `_spawn()` in `scripts/main.gd`: how often targets appear and how long they stay
 - `scripts/levels/`: one file per level. `wait_scale` and `stay_scale` adjust its pace.
 

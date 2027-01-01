@@ -1,9 +1,8 @@
 extends RefCounted
-## Aim tuning. Mouse and gyro move the crosshair directly; a stick sets its speed.
+## Aim tuning. A mouse or light gun puts the crosshair where it points; a stick
+## sets its speed, since a stick springs back to the middle when let go.
 
-const MIN_AIM_SPEED := 0.4
-const MAX_AIM_SPEED := 2.5
-const EDGE_MARGIN := 34.0     # keeps the whole crosshair on screen
+const EDGE_MARGIN := 34.0     # the stick keeps the whole crosshair on screen
 const STICK_DEADZONE := 0.14
 const STICK_CURVE := 1.7
 const STICK_SPEED := 820.0
@@ -12,6 +11,13 @@ const BOOST_TIME := 0.45
 const TARGET_SLOWDOWN := 0.28  # stick speed multiplier on a target or bonus item; lower is stickier
 const TRACKING := 1.3          # on a moving target, full tilt is at least this much faster than it
 const STICK_HIT_BONUS := 1.18  # targets are this much larger for stick players
+
+
+## How much of its speed the stick keeps while the scope is up. 1 is no slowdown.
+## This matches how the scope felt when it turned the view: the further a level
+## zooms, the finer the aim.
+static func scoped_stick_scale(scope_fov: float, normal_fov: float) -> float:
+	return scope_fov / normal_fov
 
 
 ## Pixels per second. target_speed is how fast the target under the crosshair

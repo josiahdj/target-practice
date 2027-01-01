@@ -44,7 +44,9 @@ python3 tools/make_sounds.py
 
 `main.tscn` is only an entry point. Scenes, meshes, materials, input actions and the HUD are all built in code, so there is nothing to edit in the Godot editor. Scripts refer to each other with `preload` constants, not `class_name`.
 
-**`scripts/main.gd`** owns the game: the state machine, input, spawning, shooting, camera, saving and the self-playing demo. It uses `scoring.gd` (rules), `aim.gd` (stick feel), `hud.gd` (drawing, reads state from `main.gd`) and `sfx.gd`.
+**`scripts/main.gd`** owns the game: the state machine, input, spawning, shooting, camera, saving and the self-playing demo. It uses `scoring.gd` (rules), `aim.gd` (stick feel), `hud.gd` (drawing, reads state from `main.gd`), `lens.gd` (the scope) and `sfx.gd`.
+
+**Aiming is absolute**, for light guns: a mouse or gun puts the crosshair where it points, and a stick moves it. The camera follows the level only, never the crosshair, so do not add lean or scope panning. Targets spawn only where they are already on screen.
 
 **Levels** extend `scripts/levels/level.gd` and build their scenery in `_init()`. A level describes places and pacing; `main.gd` decides what appears and when.
 

@@ -140,7 +140,7 @@ func _test_game() -> void:
 		game._read_buttons()
 		game._read_buttons()
 		game._update_camera(1.0)
-		check("%s: holding the button keeps the scope up" % title, game.scoped and game.camera.fov < 30.0)
+		check("%s: holding the button keeps the scope up" % title, game.scoped and game.lens.camera.fov < 30.0 and game.camera.fov == game.NORMAL_FOV)
 		Input.action_release("scope")
 		game._read_buttons()
 		check("%s: letting go lowers the scope" % title, not game.scoped and game.camera.fov == game.NORMAL_FOV)
@@ -153,6 +153,20 @@ func _test_game() -> void:
 			if game.camera.is_position_behind(middle) or not Rect2(Vector2.ZERO, game._screen()).has_point(game.camera.unproject_position(middle)):
 				strays += 1
 		check("%s: flyers cross the view" % title, strays == 0)
+
+		var hidden := 0
+		var spawns := 0
+		for second in range(0, 58, 2):
+			game.time_left = 60.0 - second
+			game.level.advance(2.0)
+			game._update_camera(1.0)
+			var spot: Dictionary = game._free_spot()
+			if spot.is_empty():
+				continue
+			spawns += 1
+			if not Rect2(Vector2.ZERO, game._screen()).has_point(game.camera.unproject_position(spot["at"])):
+				hidden += 1
+		check("%s: targets only appear on screen" % title, spawns > 0 and hidden == 0)
 	_test_moving_targets(game)
 
 	game.show_level(0)
@@ -160,11 +174,24 @@ func _test_game() -> void:
 	for extra in game.targets.get_children():
 		extra.free()
 	game.state = game.State.PLAYING
-	var from: Vector2 = game.crosshair
+	game._update_camera(1.0)
+	var view: Basis = game.camera.basis
 	var motion := InputEventMouseMotion.new()
-	motion.relative = Vector2(20, -10)
+	motion.position = Vector2(900, 120)
 	game._input(motion)
-	check("mouse moves the crosshair", game.crosshair.is_equal_approx(from + Vector2(20, -10)))
+	check("crosshair goes where the mouse points", game.crosshair == Vector2(900, 120))
+	game._update_camera(1.0)
+	check("aiming does not turn the view", game.camera.basis.is_equal_approx(view))
+	motion.position = Vector2.ZERO
+	game._input(motion)
+	check("a gun can reach the very corner", game.crosshair == Vector2.ZERO)
+	var shot := InputEventMouseButton.new()
+	shot.button_index = MOUSE_BUTTON_LEFT
+	shot.pressed = true
+	shot.position = Vector2(640, 500)
+	game._input(shot)
+	check("a click aims before it fires", game.crosshair == Vector2(640, 500))
+	game._clicked = false
 	game.shoot()
 	check("empty shot is a miss", game.rules.shots == 1 and game.rules.hits == 0)
 
@@ -214,15 +241,24 @@ func _test_game() -> void:
 	game._update_camera(1.0)
 	var aimed: Vector3 = game._aim_direction()
 	game.toggle_scope()
-	check("scope opens on the same point", game._aim_direction().angle_to(aimed) < 0.002)
-	game._update_camera(1.0)
-	check("scope zooms in", game.camera.fov < 25.0)
+	check("scope opens on the same point", game.crosshair == Vector2(420, 330) and game._aim_direction().angle_to(aimed) < 0.002)
+	check("scope zooms in", game.lens.camera.fov < 25.0)
+	check("scope looks where the crosshair is", (-game.lens.camera.basis.z).angle_to(aimed) < 0.002)
 	game._move_crosshair(Vector2(60, 0))
 	game._update_camera(1.0)
-	check("scope pans", game._aim_direction().angle_to(aimed) > 0.01)
-	aimed = game._aim_direction()
+	check("scope follows the crosshair", (-game.lens.camera.basis.z).angle_to(aimed) > 0.01)
 	game.toggle_scope()
-	check("scope closes on the same point", game._aim_direction().angle_to(aimed) < 0.002)
+	check("scope closes without moving the crosshair", game.crosshair == Vector2(480, 330))
+	game.crosshair = game._screen() * 0.5
+	game._stick_held = 0.0
+	game._move_by_stick(Vector2.RIGHT, 0.016)
+	var free_step: float = game.crosshair.x - game._screen().x * 0.5
+	game.toggle_scope()
+	game.crosshair = game._screen() * 0.5
+	game._stick_held = 0.0
+	game._move_by_stick(Vector2.RIGHT, 0.016)
+	check("stick is finer in the scope", game.crosshair.x - game._screen().x * 0.5 < free_step * 0.6)
+	game.toggle_scope()
 
 	game._move_crosshair(Vector2(99999, 99999))
 	check("crosshair stays fully on screen", game.crosshair == game._screen() - Vector2.ONE * Aim.EDGE_MARGIN)

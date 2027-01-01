@@ -62,7 +62,6 @@ func _draw() -> void:
 			_panel("PAUSED", [
 				"Esc or Start to resume",
 				"Q or Y to leave this level",
-				"[ and ] change trackpad and mouse speed  (%d%%)" % roundi(game.aim_speed * 100),
 				"G or X switches graphics between high and fast",
 			], "")
 		game.State.RESULTS:
@@ -79,10 +78,10 @@ func _draw() -> void:
 
 func _playing_hud() -> void:
 	var rules: RefCounted = game.rules
+	if game.level.mark_targets:
+		_markers()
 	if game.scoped:
 		_scope()
-	elif game.level.mark_targets:
-		_markers()
 	_plate(Rect2(24, 22, 236, 82))
 	_text("SCORE", Vector2(42, 48), 17, CREAM)
 	_text(str(rules.score), Vector2(42, 90), 38, CREAM)
@@ -108,20 +107,26 @@ func _playing_hud() -> void:
 		_crosshair(game.crosshair)
 
 
-## Black surround, thin reticle and range ticks.
+## A magnified circle around the aim point, with a thin reticle and range ticks.
 func _scope() -> void:
 	var at: Vector2 = game.crosshair
-	var hole := size.y * 0.46
-	var reach := size.length()
-	draw_arc(at, hole + reach * 0.5, 0, TAU, 96, Color.BLACK, reach, true)
+	var hole: float = size.y * game.Lens.RADIUS
+	var circle := PackedVector2Array()
+	var picture := PackedVector2Array()
+	for i in 96:
+		var out := Vector2.from_angle(TAU * i / 96.0)
+		circle.append(at + out * hole)
+		picture.append(Vector2(0.5, 0.5) + out * 0.5)
+	draw_colored_polygon(circle, Color.WHITE, picture, game.lens.get_texture())
 	for i in 6:
-		draw_arc(at, hole - i * 5.0, 0, TAU, 96, Color(0, 0, 0, 0.4 - i * 0.065), 6.0, true)
+		draw_arc(at, hole - i * 4.0, 0, TAU, 96, Color(0, 0, 0, 0.4 - i * 0.065), 5.0, true)
+	draw_arc(at, hole + 5.0, 0, TAU, 96, Color.BLACK, 12.0, true)
 	var line := Color(0.03, 0.03, 0.03, 0.9)
 	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 		draw_line(at + direction * 14.0, at + direction * hole, line, 2.0, true)
-		draw_line(at + direction * hole * 0.55, at + direction * hole, line, 7.0, true)
-		for i in range(1, 5):
-			var tick := at + direction * (14.0 + i * 38.0)
+		draw_line(at + direction * hole * 0.6, at + direction * hole, line, 7.0, true)
+		for i in range(1, 4):
+			var tick := at + direction * (14.0 + i * 30.0)
 			var across := direction.orthogonal() * 6.0
 			draw_line(tick - across, tick + across, line, 2.0, true)
 	var color := LIME
