@@ -70,7 +70,7 @@ func _draw() -> void:
 				"Score  %d" % rules.score,
 				"Accuracy  %d%%" % rules.accuracy(),
 				"Longest streak  %d" % rules.best_streak,
-				"Best score  %d" % game.best_scores[game.level_index],
+				"Best score  %d" % game.saved.best_scores[game.level_index],
 			], "A or click: again     Right arrow or D-pad: next level     Esc or Start: levels" if game.results_ready() else "")
 	if _notice_left > 0.0:
 		_centered(_notice, 160, 36, CREAM)
@@ -194,7 +194,7 @@ func _title_screen() -> void:
 		var center := card.get_center().x
 		_label("%d.  %s" % [i + 1, game.LEVELS[i].TITLE], Vector2(center, card.position.y + 36), 26)
 		_label(game.LEVELS[i].BLURB, Vector2(center, card.position.y + 65), 19)
-		_label("Best  %d" % game.best_scores[i], Vector2(center, card.position.y + 94), 19)
+		_label("Best  %d" % game.saved.best_scores[i],Vector2(center, card.position.y + 94), 19)
 	_centered("Click a level, or use the arrows or D-pad, then A", size.y - 36, 26, GOLD)
 
 

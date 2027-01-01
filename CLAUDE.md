@@ -12,7 +12,7 @@ Target Practice is a target-shooting game in Godot 4.8 (GDScript), inspired by t
 
 - This repo is public. Keep names, email addresses, hostnames and other identifying details out of files and commits. Commit with the git identity already configured here, which uses a GitHub no-reply address.
 - `HANDOFF.md`, when present, is a private local note with the current status and open questions. Read it at the start of a session, and never commit it.
-- The game was once called "Dusk Range", which is now only the name of level 1. The old name survives on purpose in `OLD_SAVE` in `main.gd`, which finds saves from before the rename.
+- The game was once called "Dusk Range", which is now only the name of level 1. The old name survives on purpose in `OLD_SAVE` in `save_data.gd`, which finds saves from before the rename.
 
 ## Commands
 
@@ -44,11 +44,11 @@ python3 tools/make_sounds.py
 
 `main.tscn` is only an entry point. Scenes, meshes, materials, input actions and the HUD are all built in code, so there is nothing to edit in the Godot editor. Scripts refer to each other with `preload` constants, not `class_name`.
 
-**`scripts/main.gd`** owns the game: the state machine, input, spawning, shooting, camera, saving and the self-playing demo. It uses `scoring.gd` (rules), `aim.gd` (stick feel), `hud.gd` (drawing, reads state from `main.gd`), `lens.gd` (the scope) and `sfx.gd`.
+**`scripts/main.gd`** owns the game: the state machine, input, shooting, camera and the self-playing demo. It uses `spawner.gd` (the `targets` node: what appears and when), `save_data.gd` (best scores, settings and their file), `scoring.gd` (rules), `aim.gd` (stick feel), `hud.gd` (drawing, reads state from `main.gd`), `lens.gd` (the scope) and `sfx.gd`.
 
 **Aiming is absolute**, for light guns: a mouse or gun puts the crosshair where it points, and a stick moves it. The camera follows the level only, never the crosshair, so do not add lean or scope panning. Targets spawn only where they are already on screen.
 
-**Levels** extend `scripts/levels/level.gd` and build their scenery in `_init()`. A level describes places and pacing; `main.gd` decides what appears and when.
+**Levels** extend `scripts/levels/level.gd` and build their scenery in `_init()`. A level describes places and pacing; `spawner.gd` decides what appears and when.
 
 - `spots` are places where targets can appear, and `extras` are bonus items. Both are plain dictionaries, documented in `level.gd`.
 - Pacing is set by variables such as `wait_scale`, `stay_scale` and `no_shoot_from`. Behavior is set by overriding `eye()`, `tilt()`, `roll()`, `usable()`, `flyers()`, `animate()` and `follow_aim()`.

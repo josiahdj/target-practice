@@ -1,5 +1,5 @@
 extends Node3D
-## Runs the round: input, spawning, shooting, the camera and game state.
+## Runs the round: input, shooting, the camera and game state.
 
 enum State { TITLE, COUNTDOWN, PLAYING, PAUSED, RESULTS }
 
@@ -10,6 +10,8 @@ const Level := preload("res://scripts/levels/level.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Lens := preload("res://scripts/lens.gd")
+const SaveData := preload("res://scripts/save_data.gd")
+const Spawner := preload("res://scripts/spawner.gd")
 const BONUS_SOUND := {"bottle": "glass", "can": "can", "melon": "melon", "lantern": "glass"}
 const LEVELS := [
 	preload("res://scripts/levels/range.gd"),
@@ -21,19 +23,13 @@ const LEVELS := [
 	preload("res://scripts/levels/house.gd"),
 	preload("res://scripts/levels/water.gd"),
 ]
-## Where scores were saved when there were only three levels.
-const OLD_SCORE_KEYS := {"Dusk Range": "level1", "Harbor Street": "level2", "Long Ridge": "level3"}
 
 const ROUND_SECONDS := 60.0
 const SHOT_COOLDOWN := 0.12
 const CLICK_MEMORY := 0.2  # an early click still fires within this time
 const STICK_STEPS := 4  # stick movements per frame
-const GOLD_FROM := 12.0  # seconds into the round
 const RESULTS_DELAY := 1.2  # stops a last-second shot from skipping the results
 const NORMAL_FOV := 55.0
-const SPAWN_MARGIN := 40.0  # targets appear at least this far inside the screen
-const SAVE_PATH := "user://settings.cfg"
-const OLD_SAVE := "Dusk Range/settings.cfg"  # beside our folder, from before the rename
 
 var state: int = State.TITLE
 var rules := Scoring.new()
@@ -43,15 +39,14 @@ var crosshair := Vector2(640, 400)
 var over_target := false
 var over_no_shoot := false
 var scoped := false
-var high_quality := true
-var best_scores := []
+var saved := SaveData.new(LEVELS.map(func(script: GDScript) -> String: return script.TITLE))
 var new_best := false
 var demo := false  # plays itself; used for testing
 var level_index := 0
 var level: Level
 
-var targets := Node3D.new()
 var camera := Camera3D.new()
+var targets := Spawner.new(camera)
 var hud := Hud.new()
 var sfx := Sfx.new()
 var lens := Lens.new()
@@ -62,8 +57,6 @@ var _stick_held := 0.0
 var _cooldown := 0.0
 var _clicked := false
 var _shot_wanted := 0.0
-var _warned := false
-var _spawn_wait := 0.0
 var _results_age := 0.0
 var _paused_from: int = State.PLAYING
 var _shot_dir := ""
@@ -73,8 +66,7 @@ var _demo_shots := 0
 
 func _ready() -> void:
 	_setup_input()
-	best_scores.resize(LEVELS.size())
-	best_scores.fill(0)
+	targets.no_shoots_started.connect(hud.show_notice.bind("Blue squares: DON'T SHOOT", 3.5))
 	add_child(targets)
 	add_child(sfx)
 	camera.fov = NORMAL_FOV
@@ -86,8 +78,8 @@ func _ready() -> void:
 	hud.game = self
 	layer.add_child(hud)
 	crosshair = _screen() * 0.5
-	high_quality = OS.get_environment("SteamDeck") != "1"
-	_load_settings()
+	saved.high_quality = OS.get_environment("SteamDeck") != "1"
+	saved.load_file()
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--demo"):
 			demo = true
@@ -147,7 +139,7 @@ func show_level(index: int) -> void:
 	_apply_quality()
 	scoped = false
 	time_left = ROUND_SECONDS
-	_place_extras()
+	targets.place_extras(level)
 	_update_camera(1.0)
 
 
@@ -158,8 +150,8 @@ func _exit_tree() -> void:
 
 
 func _apply_quality() -> void:
-	level.set_quality(high_quality)
-	get_viewport().msaa_3d = Viewport.MSAA_4X if high_quality else Viewport.MSAA_2X
+	level.set_quality(saved.high_quality)
+	get_viewport().msaa_3d = Viewport.MSAA_4X if saved.high_quality else Viewport.MSAA_2X
 	lens.msaa_3d = get_viewport().msaa_3d
 
 
@@ -226,10 +218,10 @@ func _read_buttons() -> void:
 		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	if Input.is_action_just_pressed("quality"):
-		high_quality = not high_quality
+		saved.high_quality = not saved.high_quality
 		_apply_quality()
-		hud.show_notice("Graphics: %s" % ("high" if high_quality else "fast"), 1.5)
-		_save_settings()
+		hud.show_notice("Graphics: %s" % ("high" if saved.high_quality else "fast"), 1.5)
+		saved.save_file()
 	var fire := _clicked or Input.is_action_just_pressed("fire")
 	_clicked = false
 	var pause := Input.is_action_just_pressed("pause")
@@ -276,29 +268,18 @@ func start_round() -> void:
 	countdown = 3.0
 	new_best = false
 	scoped = false
-	_spawn_wait = 0.0
 	_shot_wanted = 0.0
-	_warned = false
 	# A mouse or gun is already pointing somewhere; only the stick starts over.
 	if _using_stick:
 		crosshair = _screen() * 0.5
 	hud.clear_popups()
-	_place_extras()
+	targets.start_round(level)
 	_update_camera(1.0)
 	state = State.COUNTDOWN
 	sfx.play("tick")
 	hud.show_notice("Scope: hold LT, E or right-click", 5.0)
 	if not demo:
 		Input.mouse_mode = Input.MOUSE_MODE_CONFINED_HIDDEN
-
-
-func _place_extras() -> void:
-	for target in targets.get_children():
-		target.free()
-	for item in level.extras:
-		var bonus := Target.new()
-		bonus.setup_bonus(item)
-		targets.add_child(bonus)
 
 
 func results_ready() -> bool:
@@ -336,83 +317,19 @@ func _run_round(delta: float) -> void:
 		return
 	if ceili(time_left) != before and time_left <= 10.0:
 		sfx.play("tick", 1.0 + (10.0 - time_left) * 0.03)
-	_spawn_wait -= delta
-	if _spawn_wait <= 0.0:
-		_spawn()
+	targets.advance(delta, level, elapsed(), elapsed() / ROUND_SECONDS)
 
 
 func _finish_round() -> void:
 	state = State.RESULTS
 	_results_age = 0.0
 	scoped = false
-	new_best = rules.score > best_scores[level_index]
-	if new_best:
-		best_scores[level_index] = rules.score
-		if not demo:
-			_save_settings()
-	for target in targets.get_children():
-		target.queue_free()
+	new_best = saved.record(level_index, rules.score)
+	if new_best and not demo:
+		saved.save_file()
+	targets.clear()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	sfx.play("bell")
-
-
-## The round starts slow and speeds up steadily. New kinds arrive one at a time.
-func _spawn() -> void:
-	var pace := elapsed() / ROUND_SECONDS
-	_spawn_wait = lerpf(1.7, 0.75, pace) * randf_range(0.85, 1.15) * level.wait_scale
-	if elapsed() >= level.no_shoot_from and not _warned:
-		_warned = true
-		hud.show_notice("Blue squares: DON'T SHOOT", 3.5)
-	var roll := randf()
-	if elapsed() >= level.flyers_from and roll < level.flyer_share:
-		var paths := level.flyers(pace, camera.position)
-		for path in paths:
-			var flyer := Target.new()
-			flyer.setup_flyer(path)
-			targets.add_child(flyer)
-		if not paths.is_empty():
-			return
-	var spot := _free_spot()
-	if spot.is_empty():
-		_spawn_wait = 0.2
-		return
-	var kind: int = Target.Kind.STANDARD
-	var size_scale := 1.0
-	var seconds := lerpf(4.2, 2.4, pace) * level.stay_scale
-	if elapsed() >= GOLD_FROM and roll > 0.93:
-		kind = Target.Kind.GOLD
-		size_scale = 0.75
-		seconds *= 0.7
-	elif elapsed() >= level.no_shoot_from and roll > 0.93 - level.no_shoot_share and _no_shoots_up() < level.max_no_shoots:
-		kind = Target.Kind.NO_SHOOT
-	var target := Target.new()
-	target.setup(kind, spot, size_scale, seconds)
-	targets.add_child(target)
-
-
-func _no_shoots_up() -> int:
-	return targets.get_children().filter(func(target: Target) -> bool: return target.kind == Target.Kind.NO_SHOOT).size()
-
-
-func _free_spot() -> Dictionary:
-	var open := level.spots.filter(func(spot: Dictionary) -> bool:
-		if not level.usable(spot, camera.position) or not _in_view(spot["at"]):
-			return false
-		for other: Target in targets.get_children():
-			# Compare them as seen by the shooter, so that a no-shoot never
-			# appears right behind something worth hitting.
-			var here: Vector3 = spot["at"] - camera.position
-			var there := other.global_position - camera.position
-			var room: float = spot["size"] / here.length() + other.radius / there.length()
-			if other.kind != Target.Kind.BONUS and (here.angle_to(there) < room * 1.2 or other.start.distance_to(spot["at"]) < spot["size"]):
-				return false
-		return true)
-	return {} if open.is_empty() else open.pick_random()
-
-
-## The view never turns toward the crosshair, so a target off screen is out of reach.
-func _in_view(at: Vector3) -> bool:
-	return not camera.is_position_behind(at) and Rect2(Vector2.ZERO, _screen()).grow(-SPAWN_MARGIN).has_point(camera.unproject_position(at))
 
 
 func shoot() -> void:
@@ -620,25 +537,6 @@ func _update_lens() -> void:
 		lens.look_along(camera, _aim_direction(), level.scope_fov, _screen().y, pixels)
 	else:
 		lens.put_away()
-
-
-func _load_settings(path := SAVE_PATH, old_path := OS.get_user_data_dir().get_base_dir().path_join(OLD_SAVE)) -> void:
-	var file := ConfigFile.new()
-	if file.load(path if FileAccess.file_exists(path) else old_path) == OK:
-		for i in LEVELS.size():
-			var title: String = LEVELS[i].TITLE
-			var old: int = file.get_value("scores", OLD_SCORE_KEYS.get(title, ""), 0) if OLD_SCORE_KEYS.has(title) else 0
-			best_scores[i] = file.get_value("scores", title.to_snake_case(), old)
-		high_quality = file.get_value("graphics", "high", high_quality)
-
-
-func _save_settings() -> void:
-	var file := ConfigFile.new()
-	for i in best_scores.size():
-		file.set_value("scores", LEVELS[i].TITLE.to_snake_case(), best_scores[i])
-	file.set_value("graphics", "high", high_quality)
-	if file.save(SAVE_PATH) != OK:
-		push_warning("Could not save the best scores and settings.")
 
 
 func _run_demo(delta: float) -> void:

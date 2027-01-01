@@ -99,16 +99,16 @@ func _test_game() -> void:
 	var older := ConfigFile.new()
 	older.set_value("scores", "dusk_range", 4321)
 	older.save("user://test_older.cfg")
-	game._load_settings("user://not_there.cfg", ProjectSettings.globalize_path("user://test_older.cfg"))
-	check("scores from before the rename are kept", game.best_scores[0] == 4321)
+	game.saved.load_file("user://not_there.cfg", ProjectSettings.globalize_path("user://test_older.cfg"))
+	check("scores from before the rename are kept", game.saved.best_scores[0] == 4321)
 	var newer := ConfigFile.new()
 	newer.set_value("scores", "dusk_range", 5000)
 	newer.save("user://test_newer.cfg")
-	game._load_settings("user://test_newer.cfg", ProjectSettings.globalize_path("user://test_older.cfg"))
-	check("the new save wins once there is one", game.best_scores[0] == 5000)
+	game.saved.load_file("user://test_newer.cfg", ProjectSettings.globalize_path("user://test_older.cfg"))
+	check("the new save wins once there is one", game.saved.best_scores[0] == 5000)
 	for name: String in ["test_older.cfg", "test_newer.cfg"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + name))
-	game._load_settings()
+	game.saved.load_file()
 
 	for index in game.LEVELS.size():
 		game.show_level(index)
@@ -160,7 +160,7 @@ func _test_game() -> void:
 			game.time_left = 60.0 - second
 			game.level.advance(2.0)
 			game._update_camera(1.0)
-			var spot: Dictionary = game._free_spot()
+			var spot: Dictionary = game.targets.free_spot(game.level)
 			if spot.is_empty():
 				continue
 			spawns += 1
