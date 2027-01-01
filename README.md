@@ -17,8 +17,9 @@ A shooting gallery in the style of the old Wii game, "Link's Crossbow Training" 
 | Shoot | Left click or Space | Right trigger, RB or A |
 | Scope (hold) | Right click, E or Shift | Left trigger or LB |
 | Choose a level | Click, or arrow keys | D-pad or left stick |
-| Pause | Esc | Start |
-| Leave a level | Q while paused | Y while paused |
+| Pause | Esc, or shoot the corner button | Start |
+| Pick from a menu | Click, or arrow keys then Space or Enter | D-pad or left stick, then A |
+| Leave a level | Leave in the pause menu, or Q | Leave in the pause menu, or Y |
 | Close the game | Esc on the level screen | Start on the level screen |
 | Full screen | F | |
 | High or fast graphics | G | X |
@@ -30,7 +31,7 @@ The view never turns as you aim; it moves only when a level walks or floats you 
 - `scripts/scoring.gd`: points, combo length and maximum multiplier
 - `scripts/aim.gd`: stick speed and aim assist. `TARGET_SLOWDOWN` is how much the stick slows on a target; lower is slower. `scoped_stick_scale()` is how much it slows in the scope
 - `scripts/lens.gd`: size of the scope's circle
-- `_spawn()` in `scripts/main.gd`: how often targets appear and how long they stay
+- `scripts/spawner.gd`: how often targets appear and how long they stay
 - `scripts/levels/`: one file per level. `wait_scale` and `stay_scale` adjust its pace.
 
 Everything you see is generated in code. The sounds in `sounds/` are made by `tools/make_sounds.py`, which needs only Python: change it, run `python3 tools/make_sounds.py`, then open the project in Godot.

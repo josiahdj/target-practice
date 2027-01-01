@@ -271,7 +271,89 @@ func _test_game() -> void:
 	game.time_left = 0.01
 	game._process(0.1)
 	check("round ends at zero", game.state == game.State.RESULTS)
+	await _test_menus(game)
 	game.free()
+
+
+## A whole session with nothing but a pointer and a left click, then the same
+## menus with keys.
+func _test_menus(game: Node) -> void:
+	check("results offer again, next and levels", game.menu.labels == ["Again", "Next", "Levels"])
+	_click_button(game, 0)
+	check("results ignore a shot that comes too soon", game.state == game.State.RESULTS)
+	game._results_age = game.RESULTS_DELAY
+	_click(game, Vector2(40, 40))
+	check("a click off the buttons does nothing", game.state == game.State.RESULTS)
+	_click_button(game, 1)
+	check("Next starts the next level", game.state == game.State.COUNTDOWN and game.level_index == 1 and game.menu == null)
+
+	var corner: Vector2 = game.hud.pause_rect().get_center()
+	check("the pause button is on screen", Rect2(Vector2.ZERO, game._screen()).encloses(game.hud.pause_rect()))
+	_click(game, corner)
+	check("the corner button pauses the countdown", game.state == game.State.PAUSED and game.menu.labels == ["Resume", "Restart", "Leave"])
+	_click_button(game, 0)
+	check("Resume goes back to it", game.state == game.State.COUNTDOWN and game.menu == null)
+	game.state = game.State.PLAYING
+	game.rules.register_hit(10)
+	_click(game, corner)
+	check("pausing with a shot is not a miss", game.state == game.State.PAUSED and game.rules.shots == 1 and game._shot_wanted == 0.0)
+	_click_button(game, 1)
+	check("Restart begins the round again", game.state == game.State.COUNTDOWN and game.rules.shots == 0 and game.targets.process_mode == Node.PROCESS_MODE_INHERIT)
+	_click(game, corner)
+	_click_button(game, 2)
+	check("Leave goes to the levels", game.state == game.State.TITLE and game.menu == null)
+	_click(game, game.hud.card_rect(3).get_center())
+	check("a click starts the card it lands on", game.state == game.State.COUNTDOWN and game.level_index == 3)
+
+	for round_end in 2:
+		game.state = game.State.PLAYING
+		game.time_left = 0.01
+		game._process(0.1)
+		game._results_age = game.RESULTS_DELAY
+		if round_end == 0:
+			_click_button(game, 0)
+			check("Again replays the level", game.state == game.State.COUNTDOWN and game.level_index == 3)
+	_click_button(game, 2)
+	check("Levels goes to the title", game.state == game.State.TITLE)
+
+	game.start_round()
+	game._pause()
+	await _press(game, "menu_down")
+	check("arrows and D-pad move the selection", game.menu.selected == 1)
+	await _press(game, "menu_up")
+	await _press(game, "menu_up")
+	check("the selection wraps around", game.menu.selected == 2)
+	await _press(game, "fire")
+	check("a button chooses what is highlighted", game.state == game.State.TITLE)
+	game.start_round()
+	game._pause()
+	await _press(game, "pause")
+	check("Esc or Start still resumes", game.state == game.State.COUNTDOWN)
+	game._pause()
+	await _press(game, "quit")
+	check("Q or Y still leaves", game.state == game.State.TITLE)
+
+
+func _click(game: Node, at: Vector2) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = at
+	game.demo = false  # so that the click aims
+	game._input(click)
+	game._read_buttons()
+	game.demo = true
+
+
+func _click_button(game: Node, index: int) -> void:
+	_click(game, game.menu.rect(index, game._screen()).get_center())
+
+
+func _press(game: Node, action: String) -> void:
+	await process_frame
+	Input.action_press(action)
+	game._read_buttons()
+	Input.action_release(action)
 
 
 func _test_moving_targets(game: Node) -> void:

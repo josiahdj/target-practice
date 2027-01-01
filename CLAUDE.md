@@ -46,6 +46,8 @@ python3 tools/make_sounds.py
 
 **`scripts/main.gd`** owns the game: the state machine, input, shooting, camera and the self-playing demo. It uses `spawner.gd` (the `targets` node: what appears and when), `save_data.gd` (best scores, settings and their file), `scoring.gd` (rules), `aim.gd` (stick feel), `hud.gd` (drawing, reads state from `main.gd`), `lens.gd` (the scope) and `sfx.gd`.
 
+**Menus** are `menu.gd`: labels with callables, layout and selection. `main.gd` sets `menu` while one is up and `hud.gd` draws it. Every screen must work with only a pointer and left click, so a click acts on what is under it and a key or controller button acts on the highlighted item.
+
 **Aiming is absolute**, for light guns: a mouse or gun puts the crosshair where it points, and a stick moves it. The camera follows the level only, never the crosshair, so do not add lean or scope panning. Targets spawn only where they are already on screen.
 
 **Levels** extend `scripts/levels/level.gd` and build their scenery in `_init()`. A level describes places and pacing; `spawner.gd` decides what appears and when.

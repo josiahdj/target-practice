@@ -12,6 +12,7 @@ const Sfx := preload("res://scripts/sfx.gd")
 const Lens := preload("res://scripts/lens.gd")
 const SaveData := preload("res://scripts/save_data.gd")
 const Spawner := preload("res://scripts/spawner.gd")
+const Menu := preload("res://scripts/menu.gd")
 const BONUS_SOUND := {"bottle": "glass", "can": "can", "melon": "melon", "lantern": "glass"}
 const LEVELS := [
 	preload("res://scripts/levels/range.gd"),
@@ -44,6 +45,7 @@ var new_best := false
 var demo := false  # plays itself; used for testing
 var level_index := 0
 var level: Level
+var menu: Menu  # only while paused or on the results
 
 var camera := Camera3D.new()
 var targets := Spawner.new(camera)
@@ -90,7 +92,7 @@ func _ready() -> void:
 
 
 func _setup_input() -> void:
-	_action("fire", [KEY_SPACE], [JOY_BUTTON_A, JOY_BUTTON_RIGHT_SHOULDER], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]])
+	_action("fire", [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER],[JOY_BUTTON_A, JOY_BUTTON_RIGHT_SHOULDER], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]])
 	_action("scope", [KEY_E, KEY_SHIFT], [JOY_BUTTON_LEFT_SHOULDER], [[JOY_AXIS_TRIGGER_LEFT, 1.0]])
 	var right_click := InputEventMouseButton.new()
 	right_click.button_index = MOUSE_BUTTON_RIGHT
@@ -98,8 +100,8 @@ func _setup_input() -> void:
 	_action("previous", [KEY_LEFT, KEY_A], [JOY_BUTTON_DPAD_LEFT], [[JOY_AXIS_LEFT_X, -1.0]])
 	_action("next", [KEY_RIGHT, KEY_D], [JOY_BUTTON_DPAD_RIGHT], [[JOY_AXIS_LEFT_X, 1.0]])
 	_action("row", [KEY_UP, KEY_DOWN, KEY_W, KEY_S], [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN], [[JOY_AXIS_LEFT_Y, -1.0], [JOY_AXIS_LEFT_Y, 1.0]])
-	# No stick here: leftover aiming would skip past the results screen.
-	_action("next_level", [KEY_RIGHT], [JOY_BUTTON_DPAD_RIGHT])
+	_action("menu_up", [KEY_UP, KEY_W], [JOY_BUTTON_DPAD_UP], [[JOY_AXIS_LEFT_Y, -1.0]])
+	_action("menu_down", [KEY_DOWN, KEY_S], [JOY_BUTTON_DPAD_DOWN], [[JOY_AXIS_LEFT_Y, 1.0]])
 	_action("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
 	_action("quit", [KEY_Q], [JOY_BUTTON_Y])
 	_action("fullscreen", [KEY_F], [])
@@ -162,6 +164,8 @@ func _input(event: InputEvent) -> void:
 			var card := hud.card_at(event.position)
 			if card >= 0 and card != level_index:
 				show_level(card)
+		elif menu != null and _menu_ready():
+			menu.point_at(event.position, _screen())
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		# A light gun can fire from a new place without having moved there first.
 		if not demo:
@@ -222,17 +226,21 @@ func _read_buttons() -> void:
 		_apply_quality()
 		hud.show_notice("Graphics: %s" % ("high" if saved.high_quality else "fast"), 1.5)
 		saved.save_file()
-	var fire := _clicked or Input.is_action_just_pressed("fire")
+	var clicked := _clicked
+	var fire := clicked or Input.is_action_just_pressed("fire")
 	_clicked = false
 	var pause := Input.is_action_just_pressed("pause")
-	var next := Input.is_action_just_pressed("next")
 	match state:
 		State.TITLE:
 			if fire:
+				# A gun can shoot a card it was never moved over.
+				var card := hud.card_at(crosshair) if clicked else -1
+				if card >= 0 and card != level_index:
+					show_level(card)
 				start_round()
 			elif pause:
 				get_tree().quit()
-			elif next:
+			elif Input.is_action_just_pressed("next"):
 				show_level((level_index + 1) % LEVELS.size())
 			elif Input.is_action_just_pressed("previous"):
 				show_level(posmod(level_index - 1, LEVELS.size()))
@@ -240,20 +248,20 @@ func _read_buttons() -> void:
 				# There are two rows, so up and down both mean the other one.
 				show_level((level_index + Hud.CARDS_PER_ROW) % LEVELS.size())
 		State.RESULTS:
-			if fire and results_ready():
-				start_round()
-			elif Input.is_action_just_pressed("next_level") and results_ready():
-				show_level((level_index + 1) % LEVELS.size())
-				start_round()
-			elif pause:
+			if pause:
 				_go_to_title()
+			elif _menu_ready():
+				_read_menu(clicked, fire)
 		State.PAUSED:
 			if pause:
 				_resume()
 			elif Input.is_action_just_pressed("quit"):
 				_go_to_title()
+			else:
+				_read_menu(clicked, fire)
 		State.COUNTDOWN, State.PLAYING:
-			if pause:
+			# Shooting the corner button pauses, and is not counted as a shot.
+			if pause or (fire and hud.pause_rect().has_point(crosshair)):
 				_pause()
 			elif fire and state == State.PLAYING:
 				_shot_wanted = CLICK_MEMORY
@@ -262,7 +270,29 @@ func _read_buttons() -> void:
 				toggle_scope()
 
 
+## A click chooses the button it lands on; a key or controller button chooses
+## the highlighted one.
+func _read_menu(clicked: bool, fire: bool) -> void:
+	if Input.is_action_just_pressed("menu_up"):
+		menu.step(-1)
+	elif Input.is_action_just_pressed("menu_down"):
+		menu.step(1)
+	elif fire:
+		menu.choose(menu.item_at(crosshair, _screen()) if clicked else menu.selected)
+
+
+func _menu_ready() -> bool:
+	return state != State.RESULTS or results_ready()
+
+
+func _next_level() -> void:
+	show_level((level_index + 1) % LEVELS.size())
+	start_round()
+
+
 func start_round() -> void:
+	menu = null
+	targets.process_mode = Node.PROCESS_MODE_INHERIT  # a restart comes from the pause menu
 	rules = Scoring.new()
 	time_left = ROUND_SECONDS
 	countdown = 3.0
@@ -293,12 +323,14 @@ func elapsed() -> float:
 func _pause() -> void:
 	_paused_from = state
 	state = State.PAUSED
+	menu = Menu.new([["Resume", _resume], ["Restart", start_round], ["Leave", _go_to_title]])
 	targets.process_mode = Node.PROCESS_MODE_DISABLED
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _resume() -> void:
 	state = _paused_from
+	menu = null
 	targets.process_mode = Node.PROCESS_MODE_INHERIT
 	Input.mouse_mode = Input.MOUSE_MODE_CONFINED_HIDDEN
 
@@ -306,6 +338,7 @@ func _resume() -> void:
 func _go_to_title() -> void:
 	targets.process_mode = Node.PROCESS_MODE_INHERIT
 	state = State.TITLE
+	menu = null
 	show_level(level_index)
 
 
@@ -323,6 +356,7 @@ func _run_round(delta: float) -> void:
 func _finish_round() -> void:
 	state = State.RESULTS
 	_results_age = 0.0
+	menu = Menu.new([["Again", start_round], ["Next", _next_level], ["Levels", _go_to_title]])
 	scoped = false
 	new_best = saved.record(level_index, rules.score)
 	if new_best and not demo:

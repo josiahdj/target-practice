@@ -59,11 +59,9 @@ func _draw() -> void:
 		game.State.PLAYING:
 			_playing_hud()
 		game.State.PAUSED:
-			_panel("PAUSED", [
-				"Esc or Start to resume",
-				"Q or Y to leave this level",
-				"G or X switches graphics between high and fast",
-			], "")
+			_panel("PAUSED", [])
+			_menu()
+			_centered("G or X: graphics high or fast", size.y - 30, 22, CREAM)
 		game.State.RESULTS:
 			var rules: RefCounted = game.rules
 			_panel("NEW BEST!" if game.new_best else "TIME!", [
@@ -71,9 +69,12 @@ func _draw() -> void:
 				"Accuracy  %d%%" % rules.accuracy(),
 				"Longest streak  %d" % rules.best_streak,
 				"Best score  %d" % game.saved.best_scores[game.level_index],
-			], "A or click: again     Right arrow or D-pad: next level     Esc or Start: levels" if game.results_ready() else "")
+			])
+			if game.results_ready():
+				_menu()
 	if _notice_left > 0.0:
-		_centered(_notice, 160, 36, CREAM)
+		# Below the buttons while a menu is up, so it does not cover the heading.
+		_centered(_notice, 160 if game.menu == null else size.y - 70, 36, CREAM)
 
 
 func _playing_hud() -> void:
@@ -82,6 +83,7 @@ func _playing_hud() -> void:
 		_markers()
 	if game.scoped:
 		_scope()
+	_pause_button()
 	_plate(Rect2(24, 22, 236, 82))
 	_text("SCORE", Vector2(42, 48), 17, CREAM)
 	_text(str(rules.score), Vector2(42, 90), 38, CREAM)
@@ -228,16 +230,38 @@ func _label(text: String, at: Vector2, font_size: int) -> void:
 	_text(text, at - Vector2(width * 0.5, 0), font_size, CREAM)
 
 
-func _panel(title: String, lines: Array, prompt: String) -> void:
+## Where to shoot to pause, for a gun with no pause button.
+func pause_rect() -> Rect2:
+	return Rect2(size - Vector2(108, 108), Vector2(84, 84))
+
+
+func _pause_button() -> void:
+	var rect := pause_rect()
+	var pointed: bool = rect.has_point(game.crosshair)
+	_plate(rect)
+	for x: float in [24.0, 48.0]:
+		draw_rect(Rect2(rect.position + Vector2(x, 24), Vector2(12, 40)), GOLD if pointed else CREAM)
+
+
+## Darkens the scene and writes the heading above where the menu goes.
+func _panel(title: String, lines: Array) -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(INK, 0.62))
-	var y := size.y * 0.5 - 130.0
+	var y := size.y * 0.5 - 230.0
 	_centered(title, y, 72, GOLD)
-	y += 74
+	y += 60
 	for line: String in lines:
 		_centered(line, y, 25, CREAM)
 		y += 40
-	if prompt != "":
-		_centered(prompt, y + 34, 30, CORAL)
+
+
+func _menu() -> void:
+	var menu: RefCounted = game.menu
+	for i in menu.labels.size():
+		var rect: Rect2 = menu.rect(i, size)
+		var chosen: bool = i == menu.selected
+		draw_rect(rect, Color(GOLD, 0.95) if chosen else Color(INK, 0.85))
+		draw_rect(rect, CREAM if chosen else Color(CREAM, 0.45), false, 4.0 if chosen else 2.0)
+		_centered(menu.labels[i], rect.get_center().y + 13, 38, CREAM)
 
 
 func _plate(rect: Rect2) -> void:
