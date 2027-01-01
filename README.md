@@ -58,3 +58,7 @@ It starts in full screen. On a Steam Deck it starts with fast graphics; X switch
     $GODOT --path . --fixed-fps 30 --disable-vsync -- --demo=/folder/for/screenshots --level=2
 
 The second command plays one level by itself and saves screenshots.
+
+## License
+
+[MIT](LICENSE), covering the code, art and sounds. You may use, change and share them, as long as you keep the copyright notice.
