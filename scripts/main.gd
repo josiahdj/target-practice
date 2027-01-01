@@ -1,7 +1,7 @@
 extends Node3D
 ## Runs the round: input, shooting, the camera and game state.
 
-enum State { TITLE, COUNTDOWN, PLAYING, PAUSED, RESULTS }
+enum State { TITLE, LEVEL_SELECT, CONFIRM_QUIT, COUNTDOWN, PLAYING, PAUSED, RESULTS }
 
 const Scoring := preload("res://scripts/scoring.gd")
 const Aim := preload("res://scripts/aim.gd")
@@ -45,7 +45,7 @@ var new_best := false
 var demo := false  # plays itself; used for testing
 var level_index := 0
 var level: Level
-var menu: Menu  # only while paused or on the results
+var menu: Menu  # null on the level screen and during a round
 
 var camera := Camera3D.new()
 var targets := Spawner.new(camera)
@@ -88,7 +88,7 @@ func _ready() -> void:
 			_shot_dir = argument.trim_prefix("--demo").trim_prefix("=")
 		elif argument.begins_with("--level="):
 			level_index = clampi(int(argument.trim_prefix("--level=")) - 1, 0, LEVELS.size() - 1)
-	show_level(level_index)
+	_go_to_title()
 
 
 func _setup_input() -> void:
@@ -103,6 +103,7 @@ func _setup_input() -> void:
 	_action("menu_up", [KEY_UP, KEY_W], [JOY_BUTTON_DPAD_UP], [[JOY_AXIS_LEFT_Y, -1.0]])
 	_action("menu_down", [KEY_DOWN, KEY_S], [JOY_BUTTON_DPAD_DOWN], [[JOY_AXIS_LEFT_Y, 1.0]])
 	_action("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
+	_action("back", [KEY_BACKSPACE], [JOY_BUTTON_B])
 	_action("quit", [KEY_Q], [JOY_BUTTON_Y])
 	_action("fullscreen", [KEY_F], [])
 	_action("quality", [KEY_G], [JOY_BUTTON_X])
@@ -160,7 +161,7 @@ func _apply_quality() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and not demo:
 		_point_at(event.position)
-		if state == State.TITLE:
+		if state == State.LEVEL_SELECT:
 			var card := hud.card_at(event.position)
 			if card >= 0 and card != level_index:
 				show_level(card)
@@ -230,33 +231,30 @@ func _read_buttons() -> void:
 	var fire := clicked or Input.is_action_just_pressed("fire")
 	_clicked = false
 	var pause := Input.is_action_just_pressed("pause")
+	var back := pause or Input.is_action_just_pressed("back")
 	match state:
 		State.TITLE:
-			if fire:
-				# A gun can shoot a card it was never moved over.
-				var card := hud.card_at(crosshair) if clicked else -1
-				if card >= 0 and card != level_index:
-					show_level(card)
-				start_round()
-			elif pause:
-				get_tree().quit()
-			elif Input.is_action_just_pressed("next"):
-				show_level((level_index + 1) % LEVELS.size())
-			elif Input.is_action_just_pressed("previous"):
-				show_level(posmod(level_index - 1, LEVELS.size()))
-			elif Input.is_action_just_pressed("row"):
-				# There are two rows, so up and down both mean the other one.
-				show_level((level_index + Hud.CARDS_PER_ROW) % LEVELS.size())
+			if back:
+				_ask_to_quit()
+			else:
+				_read_menu(clicked, fire)
+		State.CONFIRM_QUIT:
+			if back:
+				_go_to_title()
+			else:
+				_read_menu(clicked, fire)
+		State.LEVEL_SELECT:
+			_read_level_select(clicked, fire, back)
 		State.RESULTS:
 			if pause:
-				_go_to_title()
+				_go_to_level_select()
 			elif _menu_ready():
 				_read_menu(clicked, fire)
 		State.PAUSED:
 			if pause:
 				_resume()
 			elif Input.is_action_just_pressed("quit"):
-				_go_to_title()
+				_go_to_level_select()
 			else:
 				_read_menu(clicked, fire)
 		State.COUNTDOWN, State.PLAYING:
@@ -268,6 +266,30 @@ func _read_buttons() -> void:
 			# The scope is up only while its button is held.
 			if state != State.PAUSED and Input.is_action_pressed("scope") != scoped:
 				toggle_scope()
+
+
+## The level cards are a grid, so they are read apart from the menus.
+func _read_level_select(clicked: bool, fire: bool, back: bool) -> void:
+	if back:
+		_go_to_title()
+	elif clicked:
+		# A gun can shoot a card it was never moved over.
+		var card := hud.card_at(crosshair)
+		if card >= 0:
+			if card != level_index:
+				show_level(card)
+			start_round()
+		elif hud.back_rect().has_point(crosshair):
+			_go_to_title()
+	elif fire:
+		start_round()
+	elif Input.is_action_just_pressed("next"):
+		show_level((level_index + 1) % LEVELS.size())
+	elif Input.is_action_just_pressed("previous"):
+		show_level(posmod(level_index - 1, LEVELS.size()))
+	elif Input.is_action_just_pressed("row"):
+		# There are two rows, so up and down both mean the other one.
+		show_level((level_index + Hud.CARDS_PER_ROW) % LEVELS.size())
 
 
 ## A click chooses the button it lands on; a key or controller button chooses
@@ -323,7 +345,7 @@ func elapsed() -> float:
 func _pause() -> void:
 	_paused_from = state
 	state = State.PAUSED
-	menu = Menu.new([["Resume", _resume], ["Restart", start_round], ["Leave", _go_to_title]])
+	menu = Menu.new([["Resume", _resume], ["Restart", start_round], ["Leave", _go_to_level_select]])
 	targets.process_mode = Node.PROCESS_MODE_DISABLED
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -336,10 +358,28 @@ func _resume() -> void:
 
 
 func _go_to_title() -> void:
+	_leave_round(State.TITLE)
+	menu = Menu.new([["Play", _go_to_level_select], ["Quit", _ask_to_quit]])
+
+
+func _go_to_level_select() -> void:
+	_leave_round(State.LEVEL_SELECT)
+
+
+## Common to every screen that is outside a round.
+func _leave_round(to: State) -> void:
 	targets.process_mode = Node.PROCESS_MODE_INHERIT
-	state = State.TITLE
+	state = to
 	menu = null
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	show_level(level_index)
+
+
+func _ask_to_quit() -> void:
+	state = State.CONFIRM_QUIT
+	menu = Menu.new([["Stay", _go_to_title], ["Quit", get_tree().quit]])
+	# Quit starts highlighted, under the button just used, so quitting is quick.
+	menu.selected = 1
 
 
 func _run_round(delta: float) -> void:
@@ -356,7 +396,7 @@ func _run_round(delta: float) -> void:
 func _finish_round() -> void:
 	state = State.RESULTS
 	_results_age = 0.0
-	menu = Menu.new([["Again", start_round], ["Next", _next_level], ["Levels", _go_to_title]])
+	menu = Menu.new([["Again", start_round], ["Next", _next_level], ["Levels", _go_to_level_select]])
 	scoped = false
 	new_best = saved.record(level_index, rules.score)
 	if new_best and not demo:

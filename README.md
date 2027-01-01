@@ -16,11 +16,12 @@ A shooting gallery in the style of the old Wii game, "Link's Crossbow Training" 
 | Aim | Point with the mouse | Either stick |
 | Shoot | Left click or Space | Right trigger, RB or A |
 | Scope (hold) | Right click, E or Shift | Left trigger or LB |
-| Choose a level | Click, or arrow keys | D-pad or left stick |
+| Choose a level (after Play) | Click, or arrow keys then Space or Enter | D-pad or left stick, then A |
+| Go back a screen | Click Back, Esc or Backspace | B |
 | Pause | Esc, or shoot the corner button | Start |
 | Pick from a menu | Click, or arrow keys then Space or Enter | D-pad or left stick, then A |
 | Leave a level | Leave in the pause menu, or Q | Leave in the pause menu, or Y |
-| Close the game | Esc on the level screen | Start on the level screen |
+| Close the game | Quit on the main menu, or Esc there | Quit on the main menu, or B or Start there |
 | Full screen | F | |
 | High or fast graphics | G | X |
 

@@ -52,6 +52,12 @@ func _draw() -> void:
 	match game.state:
 		game.State.TITLE:
 			_title_screen()
+			_menu()
+		game.State.LEVEL_SELECT:
+			_level_screen()
+		game.State.CONFIRM_QUIT:
+			_panel("QUIT THE GAME?", [])
+			_menu()
 		game.State.COUNTDOWN:
 			_playing_hud()
 			_centered(str(ceili(game.countdown)), size.y * 0.5, 130, CREAM)
@@ -188,6 +194,17 @@ func _title_screen() -> void:
 	draw_line(at + Vector2(-34, -34), at + Vector2(34, 34), Color("f7f4ec"), 14)
 	draw_line(at + Vector2(-34, 34), at + Vector2(34, -34), Color("f7f4ec"), 14)
 	_label("DON'T SHOOT", at + Vector2(0, 84), 22)
+
+
+func _level_screen() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(INK, 0.35))
+	_centered("CHOOSE A LEVEL", 118, 60, CREAM)
+	var back := back_rect()
+	var pointed: bool = back.has_point(game.crosshair)
+	_plate(back)
+	_label("Back", back.get_center() + Vector2(0, 11), 30)
+	if pointed:
+		draw_rect(back, GOLD, false, 4.0)
 	for i in game.LEVELS.size():
 		var card := card_rect(i)
 		var chosen: bool = i == game.level_index
@@ -228,6 +245,11 @@ func _round_icon(at: Vector2, main: Color, band: Color, label: String) -> void:
 func _label(text: String, at: Vector2, font_size: int) -> void:
 	var width := get_theme_default_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_text(text, at - Vector2(width * 0.5, 0), font_size, CREAM)
+
+
+## Where to shoot to leave the level screen.
+func back_rect() -> Rect2:
+	return Rect2(24, 22, 180, 70)
 
 
 ## Where to shoot to pause, for a gun with no pause button.
