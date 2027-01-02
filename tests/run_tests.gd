@@ -4,6 +4,7 @@ extends SceneTree
 const Scoring := preload("res://scripts/scoring.gd")
 const Aim := preload("res://scripts/aim.gd")
 const Target := preload("res://scripts/target.gd")
+const SaveData := preload("res://scripts/save_data.gd")
 
 var failures := 0
 
@@ -22,9 +23,96 @@ func _run() -> void:
 	_test_rules()
 	_test_target()
 	_test_sounds()
+	_test_saves()
 	await _test_game()
 	print("%d failure(s)" % failures)
 	quit(1 if failures else 0)
+
+
+func _remove_saves(path: String) -> void:
+	for suffix: String in ["", ".bak", ".new", ".v%d" % (SaveData.VERSION + 1)]:
+		if FileAccess.file_exists(path + suffix):
+			DirAccess.remove_absolute(path + suffix)
+
+
+## Saves at the given path, so that no test can write over the real save.
+func _save_at(path: String, titles: Array) -> SaveData:
+	var saved := SaveData.new(titles)
+	saved.path = path
+	return saved
+
+
+func _test_saves() -> void:
+	var titles: Array = ["Dusk Range", "Harbor Street"]
+	var path := "user://test_save.cfg"
+	var old_path := "user://test_old.cfg"
+	_remove_saves(path)
+
+	var old := ConfigFile.new()
+	old.set_value("scores", "level1", 4321)
+	old.set_value("aim", "assist", "High")
+	old.set_value("sound", "effects", 50)
+	old.save(old_path)
+	var saved := _save_at(path, titles)
+	saved.load_file(path, ["user://not_there.cfg", old_path])
+	check("scores and settings from before there were players are kept", saved.best_scores == [4321, 0] and saved.aim_assist == "High" and saved.volume == 50)
+	saved.add_player("Ada")
+	check("the first player created gets the old scores", saved.players.size() == 1 and saved.players[0]["name"] == "Ada" and saved.best_scores[0] == 4321)
+
+	saved.add_player("Bo")
+	check("a later player starts fresh", saved.best_scores == [0, 0] and saved.aim_assist == "Normal")
+	check("volume is shared", saved.volume == 50)
+	saved.record(0, 100)
+	saved.stick_speed = 150
+	saved.select_player(0)
+	check("each player has their own scores and aiming", saved.best_scores[0] == 4321 and saved.stick_speed == 100 and saved.aim_assist == "High")
+
+	saved.select_player(1)
+	saved.save_file()
+	var again := _save_at(path, titles)
+	again.load_file(path, [old_path])
+	check("players are saved", again.players.size() == 2 and again.player == 1 and again.best_scores[0] == 100 and again.stick_speed == 150)
+	var file := ConfigFile.new()
+	file.load(path)
+	check("the save has a version", file.get_value("save", "version", 0) == SaveData.VERSION)
+	var untouched := ConfigFile.new()
+	untouched.load(old_path)
+	check("the old file is left for older builds", untouched.get_value("scores", "level1", 0) == 4321)
+
+	var fewer := _save_at(path, ["Harbor Street"])
+	fewer.load_file(path, [])
+	fewer.save_file()
+	again.load_file(path, [])
+	check("scores for a level this build lacks are kept", again.best_scores[0] == 100)
+
+	again.save_file()  # so that there is a backup of these scores
+	for damage: String in ["", "[save\nversion="]:
+		FileAccess.open(path, FileAccess.WRITE).store_string(damage)
+		var recovered := _save_at(path, titles)
+		recovered.load_file(path, [old_path])
+		check("the backup stands in for a damaged save", recovered.players.size() == 2 and recovered.best_scores[0] == 100)
+		recovered.save_file()
+		var backup := ConfigFile.new()
+		check("a damaged save does not replace the backup", backup.load(path + ".bak") == OK and backup.has_section_key("save", "version"))
+		FileAccess.open(path, FileAccess.WRITE).store_string(damage)
+
+	_remove_saves(path)
+	var copy := path + ".v%d" % (SaveData.VERSION + 1)
+	var newer := ConfigFile.new()
+	newer.set_value("save", "version", SaveData.VERSION + 1)
+	newer.set_value("save", "medals", "gold")  # something this build knows nothing of
+	var older_build := _save_at(path, titles)
+	for round_trip in 2:
+		newer.set_value("save", "medals", "gold %d" % round_trip)
+		newer.save(path)
+		older_build.load_file(path, [])
+		older_build.save_file()
+		older_build.save_file()
+		var kept := ConfigFile.new()
+		check("a newer save is copied before it is replaced", kept.load(copy) == OK and kept.get_value("save", "medals", "") == "gold %d" % round_trip)
+
+	_remove_saves(path)
+	DirAccess.remove_absolute(old_path)
 
 
 func _test_sounds() -> void:
@@ -97,22 +185,7 @@ func _test_game() -> void:
 	game.set_process(false)
 	# Never touch the real save, and play with the default settings.
 	game.saved.path = "user://test_settings.cfg"
-	game.saved.reset_settings()
-
-	var older := ConfigFile.new()
-	older.set_value("scores", "dusk_range", 4321)
-	older.save("user://test_older.cfg")
-	game.saved.load_file("user://not_there.cfg", ProjectSettings.globalize_path("user://test_older.cfg"))
-	check("scores from before the rename are kept", game.saved.best_scores[0] == 4321)
-	var newer := ConfigFile.new()
-	newer.set_value("scores", "dusk_range", 5000)
-	newer.save("user://test_newer.cfg")
-	game.saved.load_file("user://test_newer.cfg", ProjectSettings.globalize_path("user://test_older.cfg"))
-	check("the new save wins once there is one", game.saved.best_scores[0] == 5000)
-	for name: String in ["test_older.cfg", "test_newer.cfg"]:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + name))
-	game.saved.reset_scores()
-	game.saved.reset_settings()
+	game.saved.load_file(game.saved.path, [])  # forget the real save that was loaded
 
 	for index in game.LEVELS.size():
 		game.show_level(index)
@@ -280,7 +353,7 @@ func _test_game() -> void:
 	await _test_menus(game)
 	await _test_settings(game)
 	await _test_stick_feel(game)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(game.saved.path))
+	_remove_saves(game.saved.path)
 	game.free()
 
 
